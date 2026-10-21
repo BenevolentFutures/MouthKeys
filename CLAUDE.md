@@ -4,6 +4,8 @@ macOS dictation app, forked from FluidVoice (see `UPSTREAM.md`). The product is 
 
 Atin dictates into Claude Code in c11 all day with the installed app. Text delivery into c11 and Ghostty (forced Reliable Paste) must never regress.
 
+MouthKeys' interaction design is the reference Atin loves (its button hover and outside corner brackets are the model for the Eye). When the shared Datasheet Mono spec and MouthKeys disagree, that is not a MouthKeys bug: never propose changing MouthKeys to match the spec, and don't list it in follow-ups (Atin, 2026-10-11: "I really like how mouth keys work, no changes to mouth keys").
+
 ## Private software, pushed to done
 
 MouthKeys is open source (public repo, mouthkeys.com, a DMG per release), but in practice it is still private software: Atin is its user. The public surface does not make it a released product with live users, so set the autonomy dial to pre-release. Make the calls yourself and push every change all the way through: branch, build, test, a fresh-context review, PR, merge, without stopping to ask. Ask only for what Atin alone can do or decide (a permission prompt, a feel or sound check, a real product fork).
