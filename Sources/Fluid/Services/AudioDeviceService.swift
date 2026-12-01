@@ -285,6 +285,17 @@ nonisolated enum AudioDevice {
         self.setDefaultDevice(uid: uid, selector: kAudioHardwarePropertyDefaultOutputDevice) { $0.hasOutput }
     }
 
+    /// Where alerts and sound effects play.
+    static func getDefaultSystemOutputDevice() -> Device? {
+        guard let devId: AudioObjectID = getDefaultDeviceId(selector: kAudioHardwarePropertyDefaultSystemOutputDevice) else { return nil }
+        return self.listAllDevices().first { $0.id == devId }
+    }
+
+    @discardableResult
+    static func setDefaultSystemOutputDevice(uid: String) -> Bool {
+        self.setDefaultDevice(uid: uid, selector: kAudioHardwarePropertyDefaultSystemOutputDevice) { $0.hasOutput }
+    }
+
     /// Get input device by UID without affecting system settings
     static func getInputDevice(byUID uid: String) -> Device? {
         return self.listInputDevices().first { $0.uid == uid }

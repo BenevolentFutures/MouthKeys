@@ -106,6 +106,7 @@ From 0.1.1 the app is `com.stage11.mouthkeys`. 0.1.0 ran under the app's earlier
 16. In Terminal.app, say "echo hello send it". `echo hello` lands with no period and runs (a plain Return).
 16a. Set the phrase to "send send". In c11, say "fix the typo send send": it stops within about half a second of the phrase, "fix the typo" lands and submits.
 16b. Turn on Q for Question Mark (05 App Settings, Spoken Shortcuts). Say "is that right Q": it types "is that right?". Say "is that right Q send send" in c11: "is that right?" submits. Say "is it ready Q Q and then deploy it": "is it ready? And then deploy it". Say "add it to the queue": unchanged. Say "plan literal Q": "plan Q".
+16c. DJI mics. Settings, microphone priority: a DJI receiver ("Wireless Mic Rx") and any DJI transmitter sit at the top of Preferred, the receiver first (log, once: `MIC_PRIORITY dji_first`). Turn a DJI Mic transmitter on with it paired to the Mac (no receiver): the overlay's mic label names it, and the sound output stays where it was (`OUTPUT_GUARD output moved from='DJI Mic 3 TX-…'` in the log; a short alert sound plays from your speakers or headphones, not silence).
 
 ## 5. The cut
 17. App Settings has no Fluid-1 or Fluid Intelligence anywhere. Updates is one line. Analytics says nothing is sent.

@@ -2665,6 +2665,114 @@ final class HotkeyShortcutTests: XCTestCase {
         }
     }
 
+    /// A DJI mic goes to the top of Preferred, not the end: once for a list ranked before the rule,
+    /// and whenever a new one connects. The USB receiver ranks above a transmitter on Bluetooth
+    /// (hands-free profile, 16 kHz). A DJI mic the user put under Never stays there.
+    @MainActor
+    func testDJIMicGoesToTheTopReceiverBeforeBluetoothTransmitter() throws {
+        let djiFirstKey = "MicrophonePriorityDJIFirst"
+        try self.withRestoredDefaults(keys: [
+            self.preferredInputDeviceUIDKey,
+            self.microphonePriorityKey,
+            self.suppressedMicrophoneUIDsKey,
+            djiFirstKey,
+        ]) {
+            typealias Entry = SettingsStore.MicrophonePriorityEntry
+            func entry(_ device: AudioDevice.Device, tier: SettingsStore.MicrophoneTier? = nil) -> Entry {
+                .init(uid: device.uid, name: device.name, tier: tier, transportType: device.transportType)
+            }
+            let atr = Self.device(uid: "AppleUSBAudioEngine:Conference USB microphone:ATR4697-USB:120000:2", name: "ATR4697-USB", transportType: kAudioDeviceTransportTypeUSB)
+            let builtIn = Self.device(uid: "BuiltInMicrophoneDevice", name: "MacBook Pro Microphone", transportType: kAudioDeviceTransportTypeBuiltIn)
+            let rx = Self.device(uid: "AppleUSBAudioEngine:DJI Technology Co., Ltd.:Wireless Mic Rx:XSP12345678:1", name: "Wireless Mic Rx", transportType: kAudioDeviceTransportTypeUSB)
+            let tx = Self.device(uid: "34-91-F0-BE-7B-F3:input", name: "DJI Mic 3 TX-be7bf2", transportType: kAudioDeviceTransportTypeBluetooth)
+            let tx2 = Self.device(uid: "34-91-F0-BE-7B-F4:input", name: "DJI Mic 3 TX-be7bf4", transportType: kAudioDeviceTransportTypeBluetooth)
+            let settings = SettingsStore.shared
+            settings.suppressedMicrophoneUIDs = []
+
+            // A list from before the rule: the transmitter sat at the bottom.
+            UserDefaults.standard.removeObject(forKey: djiFirstKey)
+            settings.microphonePriority = [entry(atr), entry(builtIn), entry(tx)]
+            settings.reconcileMicrophonePriority(with: [builtIn])
+            XCTAssertEqual(settings.microphonePriority.map(\.uid), [tx.uid, atr.uid, builtIn.uid])
+            XCTAssertEqual(settings.preferredInputDeviceUID, tx.uid)
+
+            // Once only: a transmitter dragged down stays down.
+            settings.microphonePriority = [entry(atr), entry(builtIn), entry(tx)]
+            settings.reconcileMicrophonePriority(with: [builtIn])
+            XCTAssertEqual(settings.microphonePriority.map(\.uid), [atr.uid, builtIn.uid, tx.uid])
+
+            // A new receiver goes to the very top, above the transmitter.
+            settings.microphonePriority = [entry(tx), entry(atr), entry(builtIn)]
+            settings.reconcileMicrophonePriority(with: [builtIn, rx])
+            XCTAssertEqual(settings.microphonePriority.map(\.uid), [rx.uid, tx.uid, atr.uid, builtIn.uid])
+
+            // A new transmitter joins the DJI block after the ones already there.
+            settings.reconcileMicrophonePriority(with: [tx2])
+            XCTAssertEqual(settings.microphonePriority.map(\.uid), [rx.uid, tx.uid, tx2.uid, atr.uid, builtIn.uid])
+
+            // Never stays Never, even on the one-time lift.
+            UserDefaults.standard.removeObject(forKey: djiFirstKey)
+            settings.microphonePriority = [entry(atr), entry(tx, tier: .never)]
+            settings.reconcileMicrophonePriority(with: [atr, tx])
+            XCTAssertEqual(settings.microphonePriority.map(\.uid), [atr.uid, tx.uid])
+        }
+    }
+
+    /// macOS moves the output to a DJI transmitter (it pairs as an HFP headset). The guard moves it
+    /// back to the last real output, else the built-in speakers; other Bluetooth outputs are left alone.
+    func testMicOnlyOutputGuardRestoresLastRealOutput() {
+        func out(_ uid: String, _ name: String, _ transport: UInt32) -> AudioDevice.Device {
+            AudioDevice.Device(id: 0, uid: uid, name: name, hasInput: false, hasOutput: true, transportType: transport)
+        }
+        let tx = out("34-91-F0-BE-7B-F3:output", "DJI Mic 3 TX-be7bf2", kAudioDeviceTransportTypeBluetooth)
+        let speakers = out("BuiltInSpeakerDevice", "MacBook Pro Speakers", kAudioDeviceTransportTypeBuiltIn)
+        let airPods = out("00-C5-85-77-79-29:output", "AirPods Pro #5", kAudioDeviceTransportTypeBluetooth)
+        let rx = out("AppleUSBAudioEngine:DJI Technology Co., Ltd.:Wireless Mic Rx:XSP12345678:1", "Wireless Mic Rx", kAudioDeviceTransportTypeUSB)
+
+        XCTAssertTrue(MicOnlyOutputGuard.isMicOnlyOutput(tx))
+        XCTAssertFalse(MicOnlyOutputGuard.isMicOnlyOutput(airPods))
+        // The receiver has a headphone jack: a real output.
+        XCTAssertFalse(MicOnlyOutputGuard.isMicOnlyOutput(rx))
+
+        let dac = out("AppleUSBAudioEngine:Schiit:Modi:1:1", "Modi", kAudioDeviceTransportTypeUSB)
+        let outputs = [tx, speakers, airPods, dac]
+        func target(_ lastGood: String?, _ preferred: String?, _ list: [AudioDevice.Device] = outputs) -> String? {
+            MicOnlyOutputGuard.restoreTarget(lastGoodUID: lastGood, preferredUID: preferred, outputs: list)?.uid
+        }
+        XCTAssertEqual(target(airPods.uid, dac.uid), airPods.uid)
+        // Started with the transmitter already on: the output picked in Settings, not the speakers.
+        XCTAssertEqual(target(nil, dac.uid), dac.uid)
+        XCTAssertEqual(target("gone", tx.uid), speakers.uid)
+        XCTAssertEqual(target(nil, nil, [tx, dac]), dac.uid)
+        XCTAssertNil(target(nil, nil, [tx]))
+
+        // Moved away three times in ten seconds: left alone until it disconnects.
+        let state = MicOnlyOutputGuard.State()
+        XCTAssertTrue(state.shouldMove(from: tx.uid, now: 0))
+        XCTAssertTrue(state.shouldMove(from: tx.uid, now: 1))
+        XCTAssertTrue(state.shouldMove(from: tx.uid, now: 2))
+        XCTAssertFalse(state.shouldMove(from: tx.uid, now: 3))
+        XCTAssertFalse(state.shouldMove(from: tx.uid, now: 60))
+        state.forgetDisconnected(present: [speakers.uid])
+        XCTAssertTrue(state.shouldMove(from: tx.uid, now: 61))
+        // Spread out, it is never backed off.
+        let spread = MicOnlyOutputGuard.State()
+        for t in stride(from: 0.0, to: 100, by: 6) { XCTAssertTrue(spread.shouldMove(from: tx.uid, now: t)) }
+    }
+
+    /// DJI's cameras share the maker name on USB; only the mics rank first.
+    func testOnlyDJIMicsCountAsDJIMics() {
+        typealias Entry = SettingsStore.MicrophonePriorityEntry
+        XCTAssertTrue(Entry.isDJIMic(uid: "AppleUSBAudioEngine:DJI Technology Co., Ltd.:Wireless Mic Rx:XSP12345678:1", name: "Wireless Mic Rx"))
+        XCTAssertTrue(Entry.isDJIMic(uid: "34-91-F0-BE-7B-F3:input", name: "DJI Mic 3 TX-be7bf2"))
+        XCTAssertTrue(Entry.isDJIMic(uid: "AppleUSBAudioEngine:DJI:DJI MIC MINI:1:1", name: "DJI MIC MINI"))
+        XCTAssertFalse(Entry.isDJIMic(uid: "AppleUSBAudioEngine:DJI Technology Co., Ltd.:Osmo Pocket 3:XYZ:3", name: "Osmo Pocket 3"))
+        XCTAssertFalse(Entry.isDJIMic(uid: "AppleUSBAudioEngine:Shenzhen Hollyland Technology Co.,Ltd:Wireless Microphone:1:1", name: "Wireless Microphone"))
+        // A transmitter row saved before its transport was recorded still ranks below the receiver.
+        XCTAssertTrue(Entry(uid: "34-91-F0-BE-7B-F3:input", name: "DJI Mic 3 TX-be7bf2", tier: nil, transportType: nil).isBluetooth)
+        XCTAssertFalse(Entry(uid: "AppleUSBAudioEngine:DJI Technology Co., Ltd.:Wireless Mic Rx:X:1", name: "Wireless Mic Rx", tier: nil, transportType: nil).isBluetooth)
+    }
+
     /// A USB mic without a serial number gets a new UID on every port or dock (Atin's ATR4697-USB
     /// had five rows, the newest at the bottom, below the MacBook mic). It keeps one row: the port
     /// it is on now takes over its highest-ranked row's place and tier. Selection, the Bluetooth
