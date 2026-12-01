@@ -699,6 +699,7 @@ struct ContentView: View {
 
                 DebugLogger.shared.info("🔊 Starting gated audio initialization...", source: "ContentView")
                 self.audioObserver.startObserving()
+                MicOnlyOutputGuard.shared.start()
                 await self.asr.initialize()
                 self.menuBarManager.configure(asrService: self.appServices.asr)
                 self.refreshDevices()

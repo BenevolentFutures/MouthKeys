@@ -204,6 +204,47 @@ final class SettingsStore: ObservableObject {
             self.tier ?? MicrophoneTier.automatic(transportType: self.transportType, name: self.name)
         }
 
+        /// A DJI wireless mic: the receiver on USB (`AppleUSBAudioEngine:DJI Technology Co., Ltd.:Wireless
+        /// Mic Rx:...`) or a transmitter paired straight to the Mac over Bluetooth ("DJI Mic 3 TX-be7bf2").
+        /// A newly seen one goes to the top of Preferred, not the end (Atin, 2026-11-30: when a DJI
+        /// mic is connected, always use it).
+        nonisolated static func isDJIMic(uid: String, name: String) -> Bool {
+            (uid as NSString).range(of: "DJI", options: .caseInsensitive).location != NSNotFound
+                || (name as NSString).range(of: "DJI", options: .caseInsensitive).location != NSNotFound
+        }
+
+        var isDJIMic: Bool { Self.isDJIMic(uid: self.uid, name: self.name) }
+
+        /// A transmitter over Bluetooth speaks only the hands-free profile (16 kHz); the receiver
+        /// carries the same mic at full rate, so it ranks first.
+        var isBluetooth: Bool {
+            self.transportType == kAudioDeviceTransportTypeBluetooth
+                || self.transportType == kAudioDeviceTransportTypeBluetoothLE
+        }
+
+        /// Where a DJI mic goes at the top of the list: inside the leading run of Preferred DJI
+        /// rows, wired ones before Bluetooth ones.
+        static func djiInsertionIndex(for entry: MicrophonePriorityEntry, in entries: [MicrophonePriorityEntry]) -> Int {
+            let run = entries.prefix { $0.isDJIMic && $0.effectiveTier == .preferred }
+            if entry.isBluetooth { return run.count }
+            return run.firstIndex { $0.isBluetooth } ?? run.count
+        }
+
+        /// Lifts every Preferred DJI row to the top once, for lists ranked before the rule.
+        /// Rows the user put under Last resort or Never stay where they are.
+        static func liftingDJIMics(_ entries: [MicrophonePriorityEntry]) -> [MicrophonePriorityEntry] {
+            var lifted: [MicrophonePriorityEntry] = []
+            var rest: [MicrophonePriorityEntry] = []
+            for entry in entries {
+                if entry.isDJIMic, entry.effectiveTier == .preferred {
+                    lifted.insert(entry, at: Self.djiInsertionIndex(for: entry, in: lifted))
+                } else {
+                    rest.append(entry)
+                }
+            }
+            return lifted + rest
+        }
+
         /// A USB microphone without a serial number takes its UID from the port it is plugged
         /// into (`AppleUSBAudioEngine:<maker>:<product>:<location ID>:<interfaces>`), so the same
         /// mic on another port or dock reads as a new device (Atin's ATR4697-USB had five rows,
@@ -1980,6 +2021,18 @@ final class SettingsStore: ObservableObject {
         }
         entries = Self.oneRowPerUSBPortMic(entries, connected: devices.filter { isSuppressed($0.uid) == false })
 
+        if self.defaults.bool(forKey: Keys.microphonePriorityDJIFirst) == false {
+            let lifted = MicrophonePriorityEntry.liftingDJIMics(entries)
+            if lifted != entries {
+                DebugLogger.shared.info(
+                    "MIC_PRIORITY dji_first lifted=\(lifted.prefix { $0.isDJIMic }.map(\.name).joined(separator: ","))",
+                    source: "SettingsStore"
+                )
+            }
+            entries = lifted
+            self.defaults.set(true, forKey: Keys.microphonePriorityDJIFirst)
+        }
+
         var knownUIDs = Set(entries.map(\.uid))
         let newEntries = devices.compactMap { device -> MicrophonePriorityEntry? in
             guard isSuppressed(device.uid) == false,
@@ -1990,8 +2043,13 @@ final class SettingsStore: ObservableObject {
         // A newly connected microphone joins the end of its tier: it is used when nothing the
         // user already ranked is connected, and never jumps ahead of their choices. Its place
         // stays when it disconnects.
+        // A DJI mic is the exception: it goes to the top (`isDJIMic`).
         for entry in newEntries {
             let tier = entry.effectiveTier
+            if entry.isDJIMic, tier == .preferred {
+                entries.insert(entry, at: MicrophonePriorityEntry.djiInsertionIndex(for: entry, in: entries))
+                continue
+            }
             let lastInTierOrBefore = entries.lastIndex { $0.effectiveTier.order <= tier.order }
             entries.insert(entry, at: lastInTierOrBefore.map { $0 + 1 } ?? 0)
         }
@@ -5597,6 +5655,8 @@ private extension SettingsStore {
         static let primaryDictationShortcutsKey = "PrimaryDictationShortcuts"
         static let preferredInputDeviceUID = "PreferredInputDeviceUID"
         static let microphonePriority = "MicrophonePriority"
+        /// Set once the saved list has had its DJI mics lifted to the top (2026-11-30).
+        static let microphonePriorityDJIFirst = "MicrophonePriorityDJIFirst"
         static let suppressedMicrophoneUIDs = "SuppressedMicrophoneUIDs"
         static let preferredOutputDeviceUID = "PreferredOutputDeviceUID"
         static let microphoneSelectionMode = "MicrophoneSelectionMode"
