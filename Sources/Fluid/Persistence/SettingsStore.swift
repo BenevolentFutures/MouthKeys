@@ -208,9 +208,13 @@ final class SettingsStore: ObservableObject {
         /// Mic Rx:...`) or a transmitter paired straight to the Mac over Bluetooth ("DJI Mic 3 TX-be7bf2").
         /// A newly seen one goes to the top of Preferred, not the end (Atin, 2026-11-30: when a DJI
         /// mic is connected, always use it).
+        /// Only the mics: DJI's cameras (Osmo Pocket, Osmo Action) carry the same maker name on USB.
         nonisolated static func isDJIMic(uid: String, name: String) -> Bool {
-            (uid as NSString).range(of: "DJI", options: .caseInsensitive).location != NSNotFound
-                || (name as NSString).range(of: "DJI", options: .caseInsensitive).location != NSNotFound
+            func has(_ text: String, _ word: String) -> Bool {
+                (text as NSString).range(of: word, options: .caseInsensitive).location != NSNotFound
+            }
+            if has(name, "DJI Mic") || has(uid, "DJI Mic") { return true }
+            return (has(uid, "DJI") || has(name, "DJI")) && (has(uid, "Wireless Mic") || has(name, "Wireless Mic"))
         }
 
         var isDJIMic: Bool { Self.isDJIMic(uid: self.uid, name: self.name) }
@@ -218,8 +222,12 @@ final class SettingsStore: ObservableObject {
         /// A transmitter over Bluetooth speaks only the hands-free profile (16 kHz); the receiver
         /// carries the same mic at full rate, so it ranks first.
         var isBluetooth: Bool {
-            self.transportType == kAudioDeviceTransportTypeBluetooth
-                || self.transportType == kAudioDeviceTransportTypeBluetoothLE
+            if let transportType = self.transportType {
+                return transportType == kAudioDeviceTransportTypeBluetooth
+                    || transportType == kAudioDeviceTransportTypeBluetoothLE
+            }
+            // A row saved before its transport was recorded: DJI names its transmitters "… TX-…".
+            return (self.name as NSString).range(of: " TX", options: .caseInsensitive).location != NSNotFound
         }
 
         /// Where a DJI mic goes at the top of the list: inside the leading run of Preferred DJI

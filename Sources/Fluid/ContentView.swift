@@ -434,8 +434,12 @@ struct ContentView: View {
                 // Hardware change detected → refresh device lists
                 self.refreshDevices()
 
-                if let sysOut = AudioDevice.getDefaultOutputDevice()?.uid {
-                    self.selectedOutputUID = sysOut
+                // Never mirror a mic-only output (a DJI transmitter): saved as the preferred
+                // output it would be set back after MicOnlyOutputGuard moved it away.
+                if let sysOut = AudioDevice.getDefaultOutputDevice(),
+                   MicOnlyOutputGuard.isMicOnlyOutput(sysOut) == false
+                {
+                    self.selectedOutputUID = sysOut.uid
                 }
             }
             .onChange(of: self.audioObserver.inputAvailabilityTick) { _, _ in
@@ -1687,7 +1691,7 @@ struct ContentView: View {
         // CoreAudio calls on main can deadlock while the HAL is still settling.
         CoreAudioHAL.background("content_refresh_devices") {
             let inputs = AudioDevice.listInputDevicesRefreshingLiveness()
-            let outputs = AudioDevice.listOutputDevices()
+            let outputs = AudioDevice.listOutputDevices().filter { MicOnlyOutputGuard.isMicOnlyOutput($0) == false }
             let defaultInputUID = AudioDevice.getDefaultInputDevice()?.uid
             DispatchQueue.main.async {
                 self.inputDevices = inputs

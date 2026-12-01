@@ -2734,11 +2734,43 @@ final class HotkeyShortcutTests: XCTestCase {
         // The receiver has a headphone jack: a real output.
         XCTAssertFalse(MicOnlyOutputGuard.isMicOnlyOutput(rx))
 
-        let outputs = [tx, speakers, airPods]
-        XCTAssertEqual(MicOnlyOutputGuard.restoreTarget(lastGoodUID: airPods.uid, outputs: outputs)?.uid, airPods.uid)
-        XCTAssertEqual(MicOnlyOutputGuard.restoreTarget(lastGoodUID: "gone", outputs: outputs)?.uid, speakers.uid)
-        XCTAssertEqual(MicOnlyOutputGuard.restoreTarget(lastGoodUID: tx.uid, outputs: outputs)?.uid, speakers.uid)
-        XCTAssertNil(MicOnlyOutputGuard.restoreTarget(lastGoodUID: nil, outputs: [tx]))
+        let dac = out("AppleUSBAudioEngine:Schiit:Modi:1:1", "Modi", kAudioDeviceTransportTypeUSB)
+        let outputs = [tx, speakers, airPods, dac]
+        func target(_ lastGood: String?, _ preferred: String?, _ list: [AudioDevice.Device] = outputs) -> String? {
+            MicOnlyOutputGuard.restoreTarget(lastGoodUID: lastGood, preferredUID: preferred, outputs: list)?.uid
+        }
+        XCTAssertEqual(target(airPods.uid, dac.uid), airPods.uid)
+        // Started with the transmitter already on: the output picked in Settings, not the speakers.
+        XCTAssertEqual(target(nil, dac.uid), dac.uid)
+        XCTAssertEqual(target("gone", tx.uid), speakers.uid)
+        XCTAssertEqual(target(nil, nil, [tx, dac]), dac.uid)
+        XCTAssertNil(target(nil, nil, [tx]))
+
+        // Moved away three times in ten seconds: left alone until it disconnects.
+        let state = MicOnlyOutputGuard.State()
+        XCTAssertTrue(state.shouldMove(from: tx.uid, now: 0))
+        XCTAssertTrue(state.shouldMove(from: tx.uid, now: 1))
+        XCTAssertTrue(state.shouldMove(from: tx.uid, now: 2))
+        XCTAssertFalse(state.shouldMove(from: tx.uid, now: 3))
+        XCTAssertFalse(state.shouldMove(from: tx.uid, now: 60))
+        state.forgetDisconnected(present: [speakers.uid])
+        XCTAssertTrue(state.shouldMove(from: tx.uid, now: 61))
+        // Spread out, it is never backed off.
+        let spread = MicOnlyOutputGuard.State()
+        for t in stride(from: 0.0, to: 100, by: 6) { XCTAssertTrue(spread.shouldMove(from: tx.uid, now: t)) }
+    }
+
+    /// DJI's cameras share the maker name on USB; only the mics rank first.
+    func testOnlyDJIMicsCountAsDJIMics() {
+        typealias Entry = SettingsStore.MicrophonePriorityEntry
+        XCTAssertTrue(Entry.isDJIMic(uid: "AppleUSBAudioEngine:DJI Technology Co., Ltd.:Wireless Mic Rx:XSP12345678:1", name: "Wireless Mic Rx"))
+        XCTAssertTrue(Entry.isDJIMic(uid: "34-91-F0-BE-7B-F3:input", name: "DJI Mic 3 TX-be7bf2"))
+        XCTAssertTrue(Entry.isDJIMic(uid: "AppleUSBAudioEngine:DJI:DJI MIC MINI:1:1", name: "DJI MIC MINI"))
+        XCTAssertFalse(Entry.isDJIMic(uid: "AppleUSBAudioEngine:DJI Technology Co., Ltd.:Osmo Pocket 3:XYZ:3", name: "Osmo Pocket 3"))
+        XCTAssertFalse(Entry.isDJIMic(uid: "AppleUSBAudioEngine:Shenzhen Hollyland Technology Co.,Ltd:Wireless Microphone:1:1", name: "Wireless Microphone"))
+        // A transmitter row saved before its transport was recorded still ranks below the receiver.
+        XCTAssertTrue(Entry(uid: "34-91-F0-BE-7B-F3:input", name: "DJI Mic 3 TX-be7bf2", tier: nil, transportType: nil).isBluetooth)
+        XCTAssertFalse(Entry(uid: "AppleUSBAudioEngine:DJI Technology Co., Ltd.:Wireless Mic Rx:X:1", name: "Wireless Mic Rx", tier: nil, transportType: nil).isBluetooth)
     }
 
     /// A USB mic without a serial number gets a new UID on every port or dock (Atin's ATR4697-USB
