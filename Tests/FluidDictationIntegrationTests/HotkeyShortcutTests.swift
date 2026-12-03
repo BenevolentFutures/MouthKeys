@@ -3630,3 +3630,27 @@ final class SecureInputMonitorTests: XCTestCase {
         }
     }
 }
+
+final class ModifierDoubleTapDetectorTests: XCTestCase {
+    func testQuickSecondTapAfterStartingTapIsDoubleTap() {
+        var detector = ModifierDoubleTapDetector()
+        XCTAssertFalse(detector.isSecondTap(at: 10.0))
+        detector.recordStartingTap(at: 10.0)
+        XCTAssertTrue(detector.isSecondTap(at: 10.25))
+        XCTAssertNil(detector.lastStartingTapAt, "A double tap is consumed; a third tap starts fresh")
+        XCTAssertFalse(detector.isSecondTap(at: 10.4))
+    }
+
+    func testSlowSecondTapIsAnOrdinaryStop() {
+        var detector = ModifierDoubleTapDetector()
+        detector.recordStartingTap(at: 10.0)
+        XCTAssertFalse(detector.isSecondTap(at: 10.0 + ModifierDoubleTapDetector.window + 0.01))
+    }
+
+    func testResetForgetsTheStartingTap() {
+        var detector = ModifierDoubleTapDetector()
+        detector.recordStartingTap(at: 10.0)
+        detector.reset()
+        XCTAssertFalse(detector.isSecondTap(at: 10.1))
+    }
+}
