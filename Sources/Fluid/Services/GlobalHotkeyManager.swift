@@ -403,6 +403,32 @@ private final nonisolated class HotkeyState: @unchecked Sendable {
     }
 }
 
+/// Recognises a quick second clean tap of a modifier-only dictation shortcut (e.g. Option, Option).
+/// Only a tap that started a dictation can be the first of a pair, and the second must land within
+/// `window` of it; any other tap clears the record.
+struct ModifierDoubleTapDetector: Equatable {
+    static let window: TimeInterval = 0.4
+
+    private(set) var lastStartingTapAt: TimeInterval?
+
+    mutating func recordStartingTap(at time: TimeInterval) {
+        self.lastStartingTapAt = time
+    }
+
+    mutating func reset() {
+        self.lastStartingTapAt = nil
+    }
+
+    /// True when the tap at `time` completes a double tap. Either way the record is consumed, so a
+    /// third quick tap starts a fresh dictation rather than pairing again.
+    mutating func isSecondTap(at time: TimeInterval) -> Bool {
+        defer { self.lastStartingTapAt = nil }
+        guard let first = self.lastStartingTapAt else { return false }
+        let gap = time - first
+        return gap >= 0 && gap <= Self.window
+    }
+}
+
 @MainActor
 final class GlobalHotkeyManager: NSObject {
     private nonisolated(unsafe) var state = HotkeyState()
@@ -456,6 +482,9 @@ final class GlobalHotkeyManager: NSObject {
     private var reprocessLastDictationCallback: (() -> Void)?
     private var hotkeyMode: HotkeyActivationMode = SettingsStore.shared.hotkeyMode
     private let automaticTapThresholdSeconds: TimeInterval = 0.4
+    private var primaryModifierDoubleTap = ModifierDoubleTapDetector()
+    /// True from a double tap until its cancel and paste have run; further taps wait it out.
+    private var isCancellingForDoubleTap = false
 
     private struct ModifierOnlyShortcutBehavior {
         let shortcut: HotkeyShortcut
@@ -1536,7 +1565,30 @@ final class GlobalHotkeyManager: NSObject {
             setModeKeyPressed: { self.isKeyPressed = $0 },
             onHoldStart: { self.startRecordingIfNeeded() },
             onToggleRelease: {
+                // When the tap thread saw the key, so a busy main thread cannot stretch or squeeze the gap.
+                let tapAt = self.currentEventReceivedAt()
+                if self.isCancellingForDoubleTap {
+                    DebugLogger.shared.debug("Modifier tap ignored - double-tap paste in progress", source: "GlobalHotkeyManager")
+                    return
+                }
+                // Only a dictation the first tap really started can be swapped for a paste. A start that
+                // was refused (stop still processing, screen locked) or already failed has settled by now,
+                // so this tap falls through and starts dictation as an ordinary tap would.
+                let firstTapStartIsLive = self.asrService.isRunningOrStarting || self.holdReleaseStopLatch.isStartInFlight
+                if self.primaryModifierDoubleTap.isSecondTap(at: tapAt),
+                   self.hotkeyMode == .toggle,
+                   firstTapStartIsLive,
+                   self.isDictateRecordingProvider?() ?? true
+                {
+                    DebugLogger.shared.info(
+                        "Hotkey route | pressed=dictate(mod) double-tap | action=cancel+pasteLast",
+                        source: "GlobalHotkeyManager"
+                    )
+                    self.cancelStartedDictationAndPasteLast()
+                    return
+                }
                 if self.asrService.isRunningOrStarting {
+                    self.primaryModifierDoubleTap.reset()
                     let isSameMode = self.isDictateRecordingProvider?() ?? false
                     DebugLogger.shared.info(
                         "Hotkey route | pressed=dictate(mod) | active=\(isSameMode ? "dictate" : "other") | asrRunning=true | action=\(isSameMode ? "stop" : "switch")",
@@ -1552,11 +1604,33 @@ final class GlobalHotkeyManager: NSObject {
                         "Hotkey route | pressed=dictate(mod) | active=none | asrRunning=false | action=start",
                         source: "GlobalHotkeyManager"
                     )
+                    self.primaryModifierDoubleTap.recordStartingTap(at: tapAt)
                     self.triggerDictationMode()
                 }
             },
             isTargetModeActive: { self.isDictateRecordingProvider?() ?? false }
         )
+    }
+
+    /// A quick second tap of a modifier-only dictation shortcut. The first tap already started a
+    /// dictation (single taps never wait to see whether a second one follows), so that recording is
+    /// discarded, as the cancel shortcut would, and the last transcription is pasted instead.
+    private func cancelStartedDictationAndPasteLast() {
+        self.isCancellingForDoubleTap = true
+        Task { @MainActor [weak self] in
+            guard let self = self else { return }
+            defer { self.isCancellingForDoubleTap = false }
+            // The first tap's start may still be in flight; let it settle so the cancel reaches it.
+            let deadline = ProcessInfo.processInfo.systemUptime + 1.5
+            while self.holdReleaseStopLatch.isStartInFlight, ProcessInfo.processInfo.systemUptime < deadline {
+                try? await Task.sleep(nanoseconds: 10_000_000)
+            }
+            if self.asrService.isRunning || self.asrService.isStarting {
+                await self.asrService.stopWithoutTranscription()
+            }
+            _ = self.cancelCallback?()
+            self.triggerPasteLastTranscription(isAutorepeat: false)
+        }
     }
 
     private func handleKeyEvent(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
