@@ -1,54 +1,52 @@
 import Combine
 import Foundation
 
-// Lifetime word-count milestones: a line at every power of ten from 1,000 words. The count only
-// goes up. Deleting history or resetting the stats never lowers it and never un-crosses a line.
+// Lifetime word-count milestones: a line at 1,000, 10,000 and 100,000 words, then at every million
+// (Atin, 2026-12-13: a million is rare, and ten million is too far from one to wait for). The
+// count only goes up. Deleting history or resetting the stats never lowers it and never un-crosses
+// a line.
 
 /// The lines and the arithmetic around them. Pure, so it is safe from any thread.
 nonisolated enum WordMilestones {
-    /// The first line.
-    static let first = 1_000
+    /// The lines before the first million.
+    static let early = [1_000, 10_000, 100_000]
+    static let million = 1_000_000
+    /// One step across more million lines than this is not a real history (a billion words at
+    /// once): only the highest are kept, so a corrupt count can never ask for trillions of lines.
+    static let mostLinesAtOnce = 1_000
 
     /// The lines `t` with `old < t <= new`, ascending. Empty when `new <= old`.
     static func crossed(from old: Int, to new: Int) -> [Int] {
         guard new > old else { return [] }
-        var lines: [Int] = []
-        var threshold = Self.first
-        while threshold <= new {
-            if threshold > old {
-                lines.append(threshold)
-            }
-            if threshold > Int.max / 10 { break }
-            threshold *= 10
+        var lines = Self.early.filter { $0 > old && $0 <= new }
+        let last = new / Self.million
+        var first = max(old, 0) / Self.million + 1
+        if last >= first {
+            first = max(first, last - Self.mostLinesAtOnce + 1)
+            lines.append(contentsOf: (first...last).map { $0 * Self.million })
         }
         return lines
     }
 
-    /// Every line a lifetime count of `count` has reached, ascending.
-    static func passed(by count: Int) -> [Int] {
-        Self.crossed(from: 0, to: count)
-    }
-
-    /// The smallest line above `count`. `Int.max` once the largest representable line is behind.
+    /// The smallest line above `count`. `Int.max` once no line above it fits.
     static func next(after count: Int) -> Int {
-        var threshold = Self.first
-        while threshold <= count {
-            if threshold > Int.max / 10 { return Int.max }
-            threshold *= 10
+        if let early = Self.early.first(where: { $0 > count }) {
+            return early
         }
-        return threshold
+        let (next, overflow) = (count / Self.million + 1).multipliedReportingOverflow(by: Self.million)
+        return overflow ? Int.max : next
     }
 
-    /// 1 for 1,000, 2 for 10,000, 3 for 100,000, 4 for 1,000,000, and so on.
-    static func index(of threshold: Int) -> Int {
-        var line = Self.first
-        var index = 1
-        while line < threshold {
-            if line > Int.max / 10 { break }
-            line *= 10
-            index += 1
+    /// Whether the line turns the whole grin gold: the millionth word, the ten millionth, the
+    /// hundred millionth, and each power of ten after (Atin, 2026-12-13). Every other line
+    /// celebrates in ink.
+    static func isGold(_ threshold: Int) -> Bool {
+        guard threshold >= Self.million else { return false }
+        var value = threshold
+        while value % 10 == 0 {
+            value /= 10
         }
-        return index
+        return value == 1
     }
 
     /// The number with comma-grouped digits ("1,000,000"). Fixed grouping, not locale dependent:

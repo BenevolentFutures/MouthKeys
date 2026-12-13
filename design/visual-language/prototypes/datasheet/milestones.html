@@ -248,11 +248,10 @@ body {
   <div class="head">
     <div class="mono">MouthKeys · design / word milestones · prototype · 2026-12-13</div>
     <h1>Crossing a line: the pop</h1>
-    <p>The lifetime word count crosses 1,000, 10,000, 100,000, 1,000,000, 10,000,000. Right after the paste lands, the overlay says so. A person sees this about five times, ever. It plays at real size over a terminal, with the pill finishing under it exactly as it does today, and loops; Replay plays it once.</p>
+    <p>The lifetime word count crosses 1,000, 10,000, 100,000, then every million. Right after the paste lands, the overlay says so. The grin goes full gold on the millionth word, the ten millionth and the hundred millionth; every other line gets one gold tooth running round it. It plays at real size over a terminal, with the pill finishing under it exactly as it does today, and loops; Replay plays it once.</p>
     <div class="controls">
       <div class="ctl"><span class="mono">Line</span><div class="seg" data-ctl="m">
-        <button data-v="1000">1K</button><button data-v="10000">10K</button><button data-v="100000">100K</button><button data-v="1000000">1M</button><button data-v="10000000">10M</button></div></div>
-      <div class="ctl"><span class="mono">Full gold</span><div class="seg" data-ctl="gold"><button data-v="every">Every line</button><button data-v="million">From 1M</button></div></div>
+        <button data-v="1000">1K</button><button data-v="10000">10K</button><button data-v="100000">100K</button><button data-v="1000000">1M</button><button data-v="2000000">2M</button><button data-v="10000000">10M</button></div></div>
       <div class="ctl"><span class="mono">Appearance</span><div class="seg" data-ctl="appearance"><button data-v="dark">Dark</button><button data-v="light">Light</button></div></div>
       <div class="ctl"><span class="mono">Speed</span><div class="seg" data-ctl="speed"><button data-v="1">1×</button><button data-v="0.25">¼×</button></div></div>
       <div class="ctl"><span class="mono">Sound sketch</span><div class="seg" data-ctl="sound"><button data-v="off">Off</button><button data-v="on">On</button></div></div>
@@ -262,7 +261,7 @@ body {
 
   <section class="dir" data-dir="e">
     <div class="dir-head"><span class="tag">2</span><h2>Full gold, with the words on top</h2><span class="rule"></span><button data-replay>REPLAY</button></div>
-    <p class="lede">Round 2, after your notes. The words say what this is and type themselves in, the number in gold. Under them the icon's grin fills with gold one tooth at a time, slower than before (the top row left to right, then around the bottom row right to left), and when the last tooth turns, the placard goes gold with it. No chatter: the jaw opens as the gold runs, bites once, then laughs twice, slowly.</p>
+    <p class="lede">Round 2, after your notes. The words say what this is and type themselves in, the number in gold. Under them gold runs the icon's grin one tooth at a time, slower than before (the top row left to right, then around the bottom row right to left). On 1M and 10M the gold stays until the whole grin is gold and the placard goes gold with the last tooth; on the other lines (try 2M or 10K) one gold tooth makes the same trip and nothing stays. No chatter: the jaw opens as the gold runs, bites once, then laughs twice, slowly.</p>
     <div class="stage"></div>
     <div class="mono beats"><b>0.00</b> paste posted, card is there, words start typing · <b>0.56</b> the number types in gold, the gold run starts, 80 ms a tooth · <b>1.23</b> sentence complete · <b>1.68</b> full gold, placard gold, brackets, bite · <b>1.9–2.7</b> two slow laughs · <b>3.4</b> fades 120 ms</div>
   </section>
@@ -387,6 +386,7 @@ const LINES = {
   10000: { label: "10,000", short: "10K", day: "DAY 3", saved: "4 H SAVED" },
   100000: { label: "100,000", short: "100K", day: "DAY 17", saved: "42 H SAVED" },
   1000000: { label: "1,000,000", short: "1M", day: "DAY 159", saved: "417 H SAVED" },
+  2000000: { label: "2,000,000", short: "2M", day: "DAY 317", saved: "833 H SAVED" },
   10000000: { label: "10,000,000", short: "10M", day: "DAY 1,584", saved: "4,167 H SAVED" },
 };
 const S = {
@@ -394,7 +394,6 @@ const S = {
   appearance: Q.get("appearance") === "light" ? "light" : "dark",
   speed: +Q.get("speed") || 1,
   sound: "off",
-  gold: Q.get("gold") === "million" ? "million" : "every",
   loop: Q.has("t") ? "off" : "on",
 };
 const FREEZE = Q.has("t") ? +Q.get("t") : null;       // ms: jump one direction to t and hold
@@ -575,7 +574,8 @@ DIRS.e = {
   init(ui) { ui.grin = makeGrin(132); ui.pop.querySelector(".tile").append(ui.grin); ui.plate = ui.pop.querySelector(".plate"); ui.say = ui.pop.querySelector(".say"); },
   play(run, ui, line) {
     const L = LINES[line], n = ui.grin.count, STEP = 80;
-    const fullGold = S.gold === "every" || line >= 1000000;
+    // Gold lines: the millionth word, the ten millionth, the hundred millionth (Atin, 2026-12-13).
+    const fullGold = line >= 1000000 && /^10*$/.test(String(line));
     // The sentence, a character at a time: prose at 28 ms, the number's digits at 55 ms.
     const chars = [];
     [["", "You have now spoken ", 28], ["n", L.label, 55], ["", " words", 28]].forEach(([cls, text, dt]) => [...text].forEach((ch) => chars.push({ cls, ch, dt })));
@@ -589,7 +589,7 @@ DIRS.e = {
     const FULL = numberAt + 2 * n * STEP;
     for (let i = 0; i < 2 * n; i++) run.at(numberAt + i * STEP, () => {
       const row = i < n ? "up" : "lo", idx = i < n ? i : 2 * n - 1 - i;
-      if (!fullGold) ui.grin.reset();                         // below the million: one gold tooth travels, nothing stays
+      if (!fullGold) ui.grin.reset();                         // not a gold line: one gold tooth travels, nothing stays
       ui.grin.gild(row, idx, true);
       ui.grin.jaw(Math.min(JAW_MAX, Math.floor(Math.min(i, n - 1) / 2)));
     });

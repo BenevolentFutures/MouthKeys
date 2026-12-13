@@ -7669,20 +7669,33 @@ final class WordMilestoneTests: XCTestCase {
     }
 
     func testLineArithmetic() {
-        XCTAssertEqual(WordMilestones.first, 1_000)
         XCTAssertEqual(WordMilestones.crossed(from: 0, to: 999), [])
         XCTAssertEqual(WordMilestones.crossed(from: 999, to: 1_000), [1_000], "Reaching a line exactly crosses it")
         XCTAssertEqual(WordMilestones.crossed(from: 1_000, to: 1_001), [], "A line is crossed once")
         XCTAssertEqual(WordMilestones.crossed(from: 500, to: 1_200_000), [1_000, 10_000, 100_000, 1_000_000])
         XCTAssertEqual(WordMilestones.crossed(from: 20, to: 10), [])
-        XCTAssertEqual(WordMilestones.passed(by: 1_067_114), [1_000, 10_000, 100_000, 1_000_000])
-        XCTAssertEqual(WordMilestones.passed(by: 999), [])
+        XCTAssertEqual(WordMilestones.crossed(from: 0, to: 1_067_114), [1_000, 10_000, 100_000, 1_000_000])
+        XCTAssertEqual(WordMilestones.crossed(from: 100_000, to: 999_999), [], "Nothing between 100,000 and the first million")
+        // Every million after the first.
+        XCTAssertEqual(WordMilestones.crossed(from: 1_067_114, to: 2_000_000), [2_000_000])
+        XCTAssertEqual(WordMilestones.crossed(from: 1_999_999, to: 4_000_010), [2_000_000, 3_000_000, 4_000_000])
+        XCTAssertEqual(WordMilestones.crossed(from: 2_000_000, to: 2_999_999), [])
         XCTAssertEqual(WordMilestones.next(after: 0), 1_000)
         XCTAssertEqual(WordMilestones.next(after: 1_000), 10_000)
-        XCTAssertEqual(WordMilestones.next(after: 1_067_114), 10_000_000)
+        XCTAssertEqual(WordMilestones.next(after: 100_000), 1_000_000)
+        XCTAssertEqual(WordMilestones.next(after: 1_067_114), 2_000_000)
+        XCTAssertEqual(WordMilestones.next(after: 9_999_999), 10_000_000)
         XCTAssertEqual(WordMilestones.next(after: Int.max), Int.max, "The top of the range does not overflow")
-        XCTAssertEqual(WordMilestones.passed(by: Int.max).last, 1_000_000_000_000_000_000)
-        XCTAssertEqual([1_000, 10_000, 100_000, 1_000_000, 10_000_000].map(WordMilestones.index(of:)), [1, 2, 3, 4, 5])
+        XCTAssertEqual(
+            WordMilestones.crossed(from: 0, to: Int.max).count,
+            WordMilestones.early.count + WordMilestones.mostLinesAtOnce,
+            "A corrupt count cannot ask for trillions of lines"
+        )
+        XCTAssertEqual(
+            [1_000, 100_000, 1_000_000, 2_000_000, 10_000_000, 11_000_000, 100_000_000].map(WordMilestones.isGold),
+            [false, false, true, false, true, false, true],
+            "Gold on the millionth word, the ten millionth and the hundred millionth"
+        )
         XCTAssertEqual(WordMilestones.label(1_000), "1,000")
         XCTAssertEqual(WordMilestones.label(1_000_000), "1,000,000")
         XCTAssertEqual(WordMilestones.label(100_000), "100,000")
@@ -7888,7 +7901,7 @@ final class WordMilestoneTests: XCTestCase {
 /// The word-milestone pop: its timing as a pure function of the time since it appeared, and the
 /// card drawn into bitmaps (no window, nothing on screen). Set
 /// TEST_RUNNER_MOUTHKEYS_RENDER_DIR=<folder> to keep stills of both appearances and every frame
-/// of the dark pop at 30 a second.
+/// of the pop at 30 a second (a gold line in both appearances, a line that is not gold in dark).
 @MainActor
 final class WordMilestonePopTests: XCTestCase {
     private typealias Pop = WordMilestoneChoreography
@@ -7945,6 +7958,26 @@ final class WordMilestonePopTests: XCTestCase {
         XCTAssertEqual(Pop.frame(at: Pop.duration(reducedMotion: false) + 0.01, threshold: self.line).opacity, 0)
     }
 
+    func testALineThatIsNotGoldGetsOneTravellingToothAndAnInkPlacard() {
+        for line in [1_000, 100_000, 2_000_000, 11_000_000] {
+            XCTAssertEqual(Pop.frame(at: Pop.numberAt + 0.01, threshold: line).gilding, .travelling(0), "\(line)")
+            XCTAssertEqual(Pop.frame(at: Pop.numberAt + 0.5, threshold: line).gilding, .travelling(6), "\(line)")
+            let done = Pop.frame(at: Pop.fullGoldAt + 0.01, threshold: line)
+            XCTAssertEqual(done.gilding, .brand, "\(line): nothing stays gold but the mark's own tooth")
+            XCTAssertFalse(done.placardIsGold, "\(line)")
+            XCTAssertTrue(done.showsBrackets, "\(line)")
+            XCTAssertEqual(done.jaw, 0, "\(line): the bite")
+            XCTAssertEqual(Pop.frame(at: Pop.fullGoldAt + 0.3, threshold: line).jaw, 3, "\(line): it still laughs")
+            let still = Pop.frame(at: 0.1, threshold: line, reducedMotion: true)
+            XCTAssertEqual(still.gilding, .brand, "\(line)")
+            XCTAssertFalse(still.placardIsGold, "\(line)")
+        }
+        XCTAssertTrue(Pop.frame(at: Pop.fullGoldAt + 0.01, threshold: 10_000_000).placardIsGold)
+        let travelling = DatasheetGrinGilding.travelling(8)
+        XCTAssertEqual((0..<7).map { travelling.isGold(upper: false, index: $0, teeth: 7) }, [false, false, false, false, false, true, false])
+        XCTAssertFalse((0..<7).contains { travelling.isGold(upper: true, index: $0, teeth: 7) })
+    }
+
     func testTheRunGoesAlongTheTopRowThenBackAlongTheBottom() {
         let third = DatasheetGrinGilding.run(3)
         XCTAssertEqual((0..<7).map { third.isGold(upper: true, index: $0, teeth: 7) }, [true, true, true, false, false, false, false])
@@ -7988,8 +8021,10 @@ final class WordMilestonePopTests: XCTestCase {
             ("run", 1.2, self.line),
             ("gold", Pop.fullGoldAt + 0.05, self.line),
             ("laugh", Pop.fullGoldAt + 0.3, self.line),
-            ("gold-1k", Pop.fullGoldAt + 0.05, 1_000),
             ("gold-10m", Pop.fullGoldAt + 0.05, 10_000_000),
+            ("ink-run-2m", 1.2, 2_000_000),
+            ("ink-done-2m", Pop.fullGoldAt + 0.05, 2_000_000),
+            ("ink-done-1k", Pop.fullGoldAt + 0.05, 1_000),
         ]
         for appearance in [NSAppearance.Name.darkAqua, .aqua] {
             let theme = appearance == .darkAqua ? "dark" : "light"
@@ -8003,12 +8038,14 @@ final class WordMilestonePopTests: XCTestCase {
             }
         }
         guard let folder else { return }
-        for appearance in [NSAppearance.Name.darkAqua, .aqua] {
-            let theme = appearance == .darkAqua ? "dark" : "light"
+        let films: [(String, Int, NSAppearance.Name)] = [
+            ("dark", self.line, .darkAqua), ("light", self.line, .aqua), ("dark-2m", 2_000_000, .darkAqua),
+        ]
+        for (name, line, appearance) in films {
             let frames = Int((Pop.duration(reducedMotion: false) * 30).rounded(.up)) + 1
             for index in 0..<frames {
-                let rep = try render(at: Double(index) / 30, line: self.line, appearance: appearance)
-                try DatasheetRenderStage.write(rep, to: folder.appendingPathComponent(String(format: "film-%@/%03d.png", theme, index)))
+                let rep = try render(at: Double(index) / 30, line: line, appearance: appearance)
+                try DatasheetRenderStage.write(rep, to: folder.appendingPathComponent(String(format: "film-%@/%03d.png", name, index)))
             }
         }
     }

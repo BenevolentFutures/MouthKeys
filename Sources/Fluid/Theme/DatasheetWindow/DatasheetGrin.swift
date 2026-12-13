@@ -25,6 +25,8 @@ enum DatasheetGrinGilding: Equatable {
     /// upper jaw left to right, then around and back along the lower jaw right to left (Atin,
     /// 2026-12-13).
     case run(Int)
+    /// One gold tooth at step `index` of the same run, and nothing kept behind it.
+    case travelling(Int)
 
     /// Whether tooth `index` (from the left) of a jaw of `teeth` is gold, apart from the mark's own.
     func isGold(upper: Bool, index: Int, teeth: Int) -> Bool {
@@ -33,6 +35,7 @@ enum DatasheetGrinGilding: Equatable {
         switch self {
         case .brand: return false
         case let .run(count): return step < count
+        case let .travelling(at): return step == at
         }
     }
 }

@@ -6,10 +6,14 @@ import SwiftUI
 // N words" with the letters filling in, the mouth under them, no fast chatter, a slower fill).
 //
 // A card the pill's width, shown above the pill's place right after the dictation that crossed a
-// line was pasted. The words type themselves in, the number in gold; under them the icon's grin
-// fills with gold a tooth at a time (the top row left to right, then around the bottom row right
-// to left); when the last tooth turns, the placard goes gold too, the jaw bites once and laughs
-// twice, slowly. Everything is stepped, as the rest of the overlay is.
+// line was pasted. The words type themselves in, the number in gold; under them gold runs the
+// icon's grin a tooth at a time (the top row left to right, then around the bottom row right to
+// left), the jaw opening as it goes; then the jaw bites once and laughs twice, slowly.
+//
+// On a gold line (the millionth word, the ten millionth, the hundred millionth: Atin, 2026-12-13)
+// the gold stays, tooth after tooth, until the whole grin is gold, and the placard goes gold with
+// the last one. On every other line one gold tooth travels the same run and nothing stays behind
+// it. Everything is stepped, as the rest of the overlay is.
 
 /// What the pop shows at one instant.
 struct WordMilestonePopFrame: Equatable {
@@ -61,7 +65,7 @@ enum WordMilestoneChoreography {
         self.numberAt + Double(self.number(threshold).count) * self.digitStep + Double(self.suffix.count) * self.proseStep
     }
 
-    /// The last tooth turns gold.
+    /// The run reaches its last tooth: on a gold line the whole grin is gold from here.
     static var fullGoldAt: TimeInterval {
         self.numberAt + Double(2 * self.teeth) * self.toothStep
     }
@@ -77,12 +81,13 @@ enum WordMilestoneChoreography {
 
     static func frame(at time: TimeInterval, threshold: Int, reducedMotion: Bool = false) -> WordMilestonePopFrame {
         let sentenceLength = self.sentence(threshold).count
+        let isGoldLine = WordMilestones.isGold(threshold)
         if reducedMotion {
             return WordMilestonePopFrame(
                 typed: sentenceLength,
-                gilding: .run(2 * self.teeth),
+                gilding: isGoldLine ? .run(2 * self.teeth) : .brand,
                 jaw: 0,
-                placardIsGold: true,
+                placardIsGold: isGoldLine,
                 showsBrackets: true,
                 opacity: time < self.reducedHold ? 1 : 0
             )
@@ -105,12 +110,22 @@ enum WordMilestoneChoreography {
             jaw = 0
         }
 
+        let gilding: DatasheetGrinGilding
+        if runStep < 0 {
+            gilding = .brand
+        } else if isGoldLine {
+            gilding = .run(runStep + 1)
+        } else {
+            // One tooth travels the run; at its end only the mark's own gold tooth is left.
+            gilding = isFullGold ? .brand : .travelling(runStep)
+        }
+
         let fade = (t - self.fadeAt) / DatasheetTheme.Motion.dismiss
         return WordMilestonePopFrame(
             typed: self.typedCount(at: t, threshold: threshold),
-            gilding: runStep < 0 ? .brand : .run(runStep + 1),
+            gilding: gilding,
             jaw: jaw,
-            placardIsGold: isFullGold,
+            placardIsGold: isFullGold && isGoldLine,
             showsBrackets: isFullGold,
             opacity: min(1, max(0, 1 - fade))
         )
