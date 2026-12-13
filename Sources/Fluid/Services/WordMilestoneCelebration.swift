@@ -12,18 +12,20 @@ final class WordMilestoneCelebration {
         case replay
     }
 
-    /// Shows the pop, then tells `finished`, once, whether it played to the end of its run
-    /// (false when it could not show, or when a card took its place first). Tests replace it.
+    /// Shows the pop, then tells `finished`, once, whether the user closed it with a click (false
+    /// when it could not show, or when something took its place first). Tests replace it.
     var presenter: (_ threshold: Int, _ source: Source, _ finished: @escaping (Bool) -> Void) -> Void = { threshold, _, finished in
         WordMilestonePopController.shared.present(threshold: threshold, finished: finished)
     }
 
-    /// The pending line whose pop is on its way or playing, so a second delivery does not restart it.
+    /// The pending line whose pop is on its way or waiting for its click, so a later delivery does
+    /// not restart it.
     private var inFlight: Int?
 
     /// A dictation's text was delivered: shows the pending celebration, if any. The line stays
-    /// pending until its pop has played; one that could not show, or that a recovery card cut
-    /// short, comes back with the next delivered dictation.
+    /// pending until the user has closed its pop: one that could not show, or that a card or a
+    /// relaunch took away before the click, comes back with the next delivered dictation, so
+    /// nobody misses a line.
     func dictationDelivered() {
         let store = WordMilestoneStore.shared
         guard let threshold = store.pendingCelebration, threshold != self.inFlight else { return }

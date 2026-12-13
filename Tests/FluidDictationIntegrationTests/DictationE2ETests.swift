@@ -7883,7 +7883,7 @@ final class WordMilestoneTests: XCTestCase {
         XCTAssertEqual(UserDefaults.standard.object(forKey: "WordMilestoneLifetimeWords") as? Int, before)
     }
 
-    func testACelebrationStaysPendingUntilItsPopHasPlayed() {
+    func testACelebrationStaysPendingUntilItsPopHasBeenClicked() {
         let celebration = WordMilestoneCelebration.shared
         let savedPresenter = celebration.presenter
         defer { celebration.presenter = savedPresenter }
@@ -7904,16 +7904,16 @@ final class WordMilestoneTests: XCTestCase {
         celebration.dictationDelivered()
         XCTAssertEqual(shown.map(\.threshold), [line], "A second delivery does not restart a pop on its way")
         XCTAssertEqual(shown.first?.source, .dictation)
-        XCTAssertEqual(store.pendingCelebration, line, "Still pending while the pop plays")
+        XCTAssertEqual(store.pendingCelebration, line, "Still pending while the pop waits for its click")
 
-        // A recovery card took its place (or it could not show): the celebration is kept.
+        // A card took its place before the click (or it could not show): the celebration is kept.
         finish[0](false)
         XCTAssertEqual(store.pendingCelebration, line)
         celebration.dictationDelivered()
         XCTAssertEqual(shown.map(\.threshold), [line, line], "It comes back with the next delivered dictation")
 
         finish[1](true)
-        XCTAssertNil(store.pendingCelebration, "Played: used up")
+        XCTAssertNil(store.pendingCelebration, "Clicked: used up")
         celebration.dictationDelivered()
         XCTAssertEqual(shown.count, 2)
         XCTAssertFalse(WordMilestonePopController.shared.isShowing, "The test host never shows the pop")

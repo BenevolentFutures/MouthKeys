@@ -278,8 +278,9 @@ struct WordMilestonePopView: View {
     let floatShadow: DatasheetFloatShadow.State
     let onClose: () -> Void
 
-    /// The transparent room around the card for the brackets, as the pill's window keeps. It
-    /// paints nothing, so clicks there reach the app beneath.
+    /// The room around the card, as the pill's window keeps: the brackets, the drop rule and the
+    /// outer border draw in it, and the rest is clear. Clear pixels pass a click to the app
+    /// beneath; a click on anything painted closes the pop, since the whole frame is the button.
     static let insets = DatasheetTheme.Metrics.windowInsets
     static let size = CGSize(
         width: WordMilestonePopCard.width + insets.leading + insets.trailing,
@@ -296,13 +297,13 @@ struct WordMilestonePopView: View {
     var body: some View {
         Button(action: self.onClose) {
             WordMilestonePopCard(threshold: self.model.threshold, frame: self.model.frame)
+                .datasheetFloatShadowSource(self.floatShadow)
+                .padding(Self.insets)
+                .frame(width: Self.size.width, height: Self.size.height)
         }
         .buttonStyle(CardButtonStyle())
-        .datasheetFloatShadowSource(self.floatShadow)
         .accessibilityLabel(WordMilestoneChoreography.sentence(self.model.threshold))
         .accessibilityHint("Closes this")
-        .padding(Self.insets)
-        .frame(width: Self.size.width, height: Self.size.height)
     }
 }
 
@@ -347,16 +348,39 @@ final class WordMilestonePopController {
 
     private var panel: Panel?
     /// The card's floating shadow (DESIGN.md §6), in its own click-through panel under the pop's.
-    private let floatShadow = DatasheetFloatShadow { state in DatasheetFloatShadowView(state: state).datasheetPalette() }
+    /// Made with the first pop: the cards touch `shared` to make a pop yield, and that alone must
+    /// not create a window.
+    private lazy var floatShadow = DatasheetFloatShadow { state in DatasheetFloatShadowView(state: state).datasheetPalette() }
     private var generation: UInt64 = 0
     private var steps: [DispatchWorkItem] = []
-    /// Told once per pop whether it played to the end of its run.
+    /// Told once per pop whether the user closed it (true), or it went another way (false).
     private var finished: ((Bool) -> Void)?
     private var stage = Stage.idle
 
     /// A pop is on screen.
     var isShowing: Bool {
         self.stage != .idle
+    }
+
+    private init() {
+        // A pop can wait a long time for its click: when the displays change it moves back above
+        // the pill's place, as the pill does, or gives way if its screen is gone.
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.screensChanged() }
+        }
+    }
+
+    private func screensChanged() {
+        guard self.stage == .showing, let panel = self.panel else { return }
+        guard let screen = panel.screen ?? Self.screen() else {
+            self.dismiss()
+            return
+        }
+        panel.setFrame(Self.frame(on: screen), display: false)
     }
 
     /// The gap between the pill's top and the card, as the history card keeps.
@@ -366,9 +390,9 @@ final class WordMilestonePopController {
     /// (`BottomOverlayWindowController.idleParkingDelay`).
     static var orderOutDelay: TimeInterval = 8
 
-    /// Shows the pop for `threshold`. `finished` hears, once, whether it played to the end of its
-    /// run (or was closed by its click): false when it could not show, or when something took its
-    /// place before then.
+    /// Shows the pop for `threshold`. `finished` hears, once, whether the user saw it out: true
+    /// when they closed it with a click, false when it could not show or something took its place
+    /// first (a card, another pop, a display that went away).
     func present(threshold: Int, finished: @escaping (_ played: Bool) -> Void = { _ in }) {
         guard !TestHostQuietMode.isActive else {
             finished(false)
@@ -451,10 +475,6 @@ final class WordMilestonePopController {
                 model.frame = Pop.frame(at: time + Pop.stepSlack, threshold: threshold)
             }
         }
-        // The run has ended (the finished card has been up a moment): the pop has been seen.
-        self.step(after: reducedMotion ? 0.5 : Pop.runEndsAt, generation: generation) { [weak self] in
-            self?.report(played: true)
-        }
     }
 
     private func step(after delay: TimeInterval, generation: UInt64, _ work: @escaping () -> Void) {
@@ -475,7 +495,11 @@ final class WordMilestonePopController {
         self.cancelSteps()
         DebugLogger.shared.info("WORD_MILESTONE pop closed threshold=\(threshold) reason=click", source: "WordMilestones")
         guard !DatasheetTheme.Motion.isReduced else {
-            self.finish(generation: generation)
+            // A cut, on the next main-queue turn: the hosting view is not dropped from inside its
+            // own button's action.
+            self.step(after: 0, generation: generation) { [weak self] in
+                self?.finish(generation: generation)
+            }
             return
         }
         NSAnimationContext.runAnimationGroup({ context in
@@ -499,8 +523,8 @@ final class WordMilestonePopController {
         }
     }
 
-    /// Ends the pop on screen, if any: its steps are dropped and it is told it did not play
-    /// (unless its run had already ended).
+    /// Ends the pop on screen, if any: its steps are dropped and it is told the user did not close
+    /// it (unless their click already did).
     private func endCurrent() {
         self.generation &+= 1
         self.report(played: false)
