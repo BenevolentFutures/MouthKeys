@@ -100,17 +100,13 @@ MouthKeys is a downstream fork of [FluidVoice](https://github.com/altic-dev/Flui
 
 **Mac only.** no Windows, no Linux, no phones, because that's not where we work. MouthKeys was built to solve Stage 11's own problem, and we dictate with it all day.
 
-## contributing.
-
-bugs and ideas go in [issues](https://github.com/BenevolentFutures/MouthKeys/issues). pull requests target `main`; start with [CONTRIBUTING.md](CONTRIBUTING.md), and [docs/BUILDING.md](docs/BUILDING.md) for the build.
-
 ## license.
 
-GPL-3.0, as FluidVoice is. see [LICENSE](LICENSE). MouthKeys is a modified version of FluidVoice, modified since 2026-08-15; [UPSTREAM.md](UPSTREAM.md) and the git history record each change.
+GPL-3.0. see [LICENSE](LICENSE).
 
 ---
 
-*MouthKeys is a [Stage 11 Agentics](https://stage11.ai) side project.*
+MouthKeys is a [Stage 11 Agentics](https://stage11.ai) side project
 
 [base]: https://github.com/altic-dev/FluidVoice/commit/d62adc9ac35467f9933fda689111514545466a2d
 [0e2948a]: https://github.com/BenevolentFutures/MouthKeys/commit/0e2948ac
