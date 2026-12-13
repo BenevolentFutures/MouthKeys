@@ -1,0 +1,648 @@
+<!doctype html>
+<html lang="en" data-appearance="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MouthKeys · Word milestones · pops</title>
+<style>
+/* =====================================================================================
+   WORD MILESTONES: three directions for the pop that fires when the lifetime word count
+   crosses a power of ten (1K, 10K, 100K, 1M, 10M ...). Prototype only; the app is SwiftUI.
+   Tokens, brackets and the pill are copied from index.html / round6.html (DESIGN.md §2-§8);
+   the grin is copied number for number from site/grin.js (DESIGN.md §17).
+   The rules this page keeps: square, 1 px rules, mono numerals, one orange, no springs,
+   no blur but the float shadow, entrance is a cut, dismiss is 120 ms linear, steps not eases.
+   URL: ?m=1000000 &appearance=dark|light &dir=a|b|c &t=<ms> (freeze one direction at t) &speed=0.25
+   ===================================================================================== */
+:root {
+  --sg-font: -apple-system, "SF Pro Text", "SF Pro Display", system-ui, "Helvetica Neue", sans-serif;
+  --sg-mono: "SF Mono", ui-monospace, Menlo, monospace;
+  --sg-accent: #FF4F1F;
+  --sg-on-accent: #111214;
+  --tk-len: 10px; --tk-w: 1.5px; --tk-gap: 3px;
+  --k: 1;                               /* 1 / playback speed: scales every CSS duration */
+
+  --sg-surface: #111214;
+  --sg-edge: #2C2E33;
+  --sg-chip: #1A1B1F;
+  --sg-drop-c: rgba(0, 0, 0, 0.35);
+  --sg-float: 0 9px 18px rgba(0, 0, 0, 0.55);
+  --sg-ink: #FFFFFF;
+  --sg-text: rgba(255, 255, 255, 0.92);
+  --sg-text-2: rgba(255, 255, 255, 0.58);
+  --sg-text-dim: rgba(255, 255, 255, 0.46);
+  --sg-glyph: rgba(255, 255, 255, 0.85);
+  --sg-rule: #2C2E33;
+  --sg-rule-soft: #1F2024;
+  --sg-midline: #2C2E33;
+  --sg-bracket: rgba(255, 255, 255, 0.78);
+  --sg-grat: rgba(255, 255, 255, 0.20);
+  --sg-inv-bg: #FFFFFF;
+  --sg-inv-fg: #111214;
+  --page: #0C0D0F;
+  --term: #08090A;
+  --term-text: rgba(255, 255, 255, 0.40);
+  --term-hot: rgba(255, 255, 255, 0.90);
+}
+:root[data-appearance="light"] {
+  --sg-surface: #FFFFFF;
+  --sg-edge: #111214;
+  --sg-chip: #F2F2F4;
+  --sg-drop-c: #111214;
+  --sg-float: 0 5px 12px rgba(0, 0, 0, 0.16);
+  --sg-ink: #111214;
+  --sg-text: #111214;
+  --sg-text-2: #111214;
+  --sg-text-dim: rgba(17, 18, 20, 0.50);
+  --sg-glyph: #111214;
+  --sg-rule: #111214;
+  --sg-rule-soft: #D3D4D8;
+  --sg-midline: #D3D4D8;
+  --sg-bracket: #111214;
+  --sg-grat: rgba(17, 18, 20, 0.30);
+  --sg-inv-bg: #111214;
+  --sg-inv-fg: #FFFFFF;
+  --page: #F7F7F8;
+  --term: #ECECEE;
+  --term-text: rgba(17, 18, 20, 0.42);
+  --term-hot: #111214;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--page); color: var(--sg-text); font-family: var(--sg-font);
+  -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums;
+  padding: 28px 28px 60px;
+}
+.mono { font-family: var(--sg-mono); text-transform: uppercase; letter-spacing: 0.06em; font-size: 10px; font-weight: 500; }
+.wrap { max-width: 860px; margin: 0 auto; }
+
+/* ---------- page chrome, in the same language ---------- */
+.head { border-bottom: 1px solid var(--sg-rule); padding-bottom: 16px; }
+.head .mono { color: var(--sg-text-2); }
+.head h1 { font-size: 26px; font-weight: 600; margin: 8px 0 6px; letter-spacing: -0.01em; }
+.head p { margin: 0; font-size: 13px; line-height: 19px; color: var(--sg-text-2); max-width: 640px; }
+.controls { display: flex; flex-wrap: wrap; gap: 14px 22px; padding: 14px 0 4px; align-items: center; }
+.ctl { display: flex; align-items: center; gap: 8px; }
+.ctl > .mono { color: var(--sg-text-2); }
+.seg { display: flex; border: 1px solid var(--sg-rule); }
+.seg button {
+  appearance: none; border: 0; border-right: 1px solid var(--sg-rule); background: var(--sg-surface); color: var(--sg-text);
+  font-family: var(--sg-mono); font-size: 10px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase;
+  height: 26px; padding: 0 10px; cursor: default; border-radius: 0;
+}
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed="true"] { background: var(--sg-inv-bg); color: var(--sg-inv-fg); font-weight: 600; }
+
+.dir { margin-top: 30px; }
+.dir-head { display: flex; align-items: baseline; gap: 10px; }
+.dir-head .tag { font-family: var(--sg-mono); font-size: 10px; font-weight: 600; letter-spacing: 0.06em; background: var(--sg-inv-bg); color: var(--sg-inv-fg); padding: 3px 6px; }
+.dir-head h2 { font-size: 17px; font-weight: 600; margin: 0; }
+.dir-head .rule { flex: 1; height: 1px; background: var(--sg-rule); align-self: center; }
+.dir-head button {
+  appearance: none; border: 1px solid var(--sg-rule); background: var(--sg-surface); color: var(--sg-text); border-radius: 0;
+  font-family: var(--sg-mono); font-size: 10px; font-weight: 500; letter-spacing: 0.06em; height: 24px; padding: 0 10px; cursor: default;
+}
+.dir-head button:active { background: var(--sg-inv-bg); color: var(--sg-inv-fg); }
+.dir .lede { font-size: 13px; line-height: 19px; color: var(--sg-text-2); margin: 8px 0 10px; max-width: 700px; }
+.dir .beats { color: var(--sg-text-2); margin-top: 8px; line-height: 16px; }
+.dir .beats b { color: var(--sg-text); font-weight: 600; }
+
+/* ---------- stage: a desktop with a terminal behind the overlay ---------- */
+.stage {
+  position: relative; height: 390px; background: var(--term); border: 1px solid var(--sg-rule); overflow: hidden;
+}
+.term { position: absolute; inset: 14px 18px auto 18px; font-family: var(--sg-mono); font-size: 11.5px; line-height: 18px; color: var(--term-text); white-space: pre; }
+.term .hot { color: var(--term-hot); }
+.term .cur { display: inline-block; width: 7px; height: 13px; background: var(--term-hot); vertical-align: -2px; }
+.anchor { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+
+/* ---------- brackets (index.html .tk) ---------- */
+.tk {
+  --tk-o: calc(var(--tk-gap) + var(--tk-w) + var(--tk-hx, 0px));
+  position: absolute; inset: calc(-1 * var(--tk-o)); bottom: calc(-1 * (var(--tk-o) + var(--tk-drop, 0px)));
+  pointer-events: none; z-index: 2; opacity: 0; transition: opacity calc(60ms * var(--k)) linear; color: var(--sg-bracket);
+}
+.tk.tk-halo { --tk-hx: 1px; --tk-l: calc(var(--tk-len) + 2px); --tk-s: calc(var(--tk-w) + 2px); color: var(--halo, var(--sg-surface)); z-index: 1; }
+.tk i { position: absolute; width: var(--tk-l, var(--tk-len)); height: var(--tk-l, var(--tk-len)); border: 0 solid currentColor; }
+.tk i:nth-child(1) { top: 0; left: 0; border-top-width: var(--tk-s, var(--tk-w)); border-left-width: var(--tk-s, var(--tk-w)); }
+.tk i:nth-child(2) { top: 0; right: 0; border-top-width: var(--tk-s, var(--tk-w)); border-right-width: var(--tk-s, var(--tk-w)); }
+.tk i:nth-child(3) { bottom: 0; left: 0; border-bottom-width: var(--tk-s, var(--tk-w)); border-left-width: var(--tk-s, var(--tk-w)); }
+.tk i:nth-child(4) { bottom: 0; right: 0; border-bottom-width: var(--tk-s, var(--tk-w)); border-right-width: var(--tk-s, var(--tk-w)); }
+.tk.on { opacity: 1; }
+
+/* ---------- the pill (round 6: 340 x 130), with its rails, in its post-stop states ---------- */
+.ov { display: flex; align-items: flex-end; gap: 6px; transition: none; }
+.ov.is-hidden { opacity: 0; transition: opacity calc(120ms * var(--k)) linear; }
+.rail { width: 30px; height: 130px; display: flex; flex-direction: column; justify-content: space-between; }
+.chip { width: 30px; height: 30px; background: var(--sg-chip); color: var(--sg-glyph); display: grid; place-items: center; }
+.chip svg { width: 16px; height: 16px; display: block; }
+.pill {
+  position: relative; width: 340px; height: 130px; padding: 10px 12px 8px; background: var(--sg-surface);
+  border: 1px solid var(--sg-edge); box-shadow: 0 2px 0 var(--sg-drop-c), var(--sg-float);
+}
+.pill-top { height: 48px; display: flex; align-items: center; gap: 10px; }
+.stamp { width: 30px; height: 30px; background: var(--sg-accent); color: var(--sg-on-accent); display: grid; place-items: center; flex: none; }
+.pill-top .hl { font-size: 15px; line-height: 19px; font-weight: 600; color: var(--sg-text); }
+.pill-top .meta { font-family: var(--sg-mono); font-size: 10.5px; line-height: 15px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--sg-text-2); font-weight: 500; }
+.pill-top .frozen { font-size: 12.5px; line-height: 16px; font-weight: 500; color: var(--sg-text-dim); }
+.ov[data-state="stopped"] .done, .ov[data-state="delivered"] .frozen { display: none; }
+.pill-trace { margin-top: 6px; height: 38px; display: flex; align-items: center; gap: 12px; }
+.pill-trace .flat { flex: 1; height: 34px; position: relative; }
+.pill-trace .flat::before { content: ""; position: absolute; left: 0; right: 0; top: 16px; height: 2px;
+  background: repeating-linear-gradient(90deg, var(--sg-ink) 0 2px, transparent 2px 4px); }
+.pill-trace .sq { width: 6px; height: 6px; border: 1.5px solid var(--sg-text-2); }
+.ov[data-state="delivered"] .sq { visibility: hidden; }
+.pill-trace .timer { font-family: var(--sg-mono); font-size: 14px; font-weight: 600; color: var(--sg-text); width: 44px; text-align: right; }
+.pill-foot { margin-top: 4px; height: 16px; display: flex; align-items: center; justify-content: space-between; color: var(--sg-text-2); }
+
+/* ---------- the pop: shared ---------- */
+.pop { position: relative; opacity: 0; }
+.pop.on { opacity: 1; }
+.pop.out { opacity: 0; transition: opacity calc(120ms * var(--k)) linear; }
+.card { background: var(--sg-surface); border: 1px solid var(--sg-edge); box-shadow: 0 2px 0 var(--sg-drop-c), var(--sg-float); --tk-drop: 2px; }
+.num { font-family: var(--sg-mono); font-weight: 600; color: var(--sg-text); letter-spacing: 0; white-space: nowrap; }
+
+/* the grin */
+.grin { display: block; --g-ink: var(--sg-ink); --g-line: var(--sg-surface); }
+.grin .tooth rect { fill: var(--g-ink); }
+.grin .tooth path { stroke: var(--g-line); fill: none; stroke-linecap: butt; }
+.grin .tooth.gold rect { fill: var(--sg-accent); }
+.grin .tooth.gold path { stroke: #111214; }
+
+/* ---------- A · CHATTER: a card the width of the pill ---------- */
+.pop-a { width: 340px; height: 94px; display: flex; align-items: stretch; }
+.pop-a .face { width: 146px; display: grid; place-items: center; border-right: 1px solid var(--sg-rule-soft); }
+.pop-a .read { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 0 0 0 14px; gap: 3px; }
+.pop-a .read .mono { color: var(--sg-text-2); }
+.pop-a .num { font-size: 28px; line-height: 34px; align-self: flex-start; padding: 0 5px; margin-left: -5px; }
+.pop-a .num.inv { background: var(--sg-inv-bg); color: var(--sg-inv-fg); }
+.pop-a .num.hot { background: var(--sg-accent); color: var(--sg-on-accent); }
+
+/* ---------- B · FULL GOLD: the icon's tile on a placard ---------- */
+.pop-b { width: 204px; border: 1px solid var(--sg-edge); box-shadow: 0 2px 0 var(--sg-drop-c), var(--sg-float); --tk-drop: 2px; --halo: #111214; }
+.pop-b .tile { height: 124px; background: #111214; display: grid; place-items: center; }
+.pop-b .tile .grin { --g-ink: #FFFFFF; --g-line: #111214; }
+.pop-b .plate { height: 36px; background: #FFFFFF; color: #111214; display: flex; align-items: baseline; justify-content: center; gap: 7px; padding-top: 8px; border-top: 1px solid #111214; }
+.pop-b .plate .num { font-size: 16px; line-height: 20px; color: inherit; }
+.pop-b .plate .mono { font-weight: 600; color: inherit; }
+.pop-b .plate.hot { background: var(--sg-accent); }
+:root[data-appearance="light"] .pop-b { --halo: #FFFFFF; }
+
+/* ---------- E · round 2: the words on top, typed in; the icon's grin under them, filling with gold ---------- */
+.pop-e { width: 340px; border: 1px solid var(--sg-edge); box-shadow: 0 2px 0 var(--sg-drop-c), var(--sg-float); --tk-drop: 2px; }
+.pop-e .plate { height: 44px; background: var(--sg-surface); color: var(--sg-text); display: flex; align-items: center; justify-content: center; border-bottom: 1px solid var(--sg-rule-soft); }
+.pop-e .say { position: relative; font-size: 15px; line-height: 19px; font-weight: 600; white-space: pre; }
+.pop-e .say .n { font-family: var(--sg-mono); color: var(--sg-accent); }
+.pop-e .say .rest { visibility: hidden; }
+.pop-e .say .caret { display: inline-block; width: 0; height: 15px; vertical-align: -2px; position: relative; }
+.pop-e .say .caret::after { content: ""; position: absolute; left: 1px; top: 0; width: 7px; height: 15px; background: var(--sg-accent); }
+.pop-e .plate.hot { background: var(--sg-accent); color: var(--sg-on-accent); border-bottom-color: var(--sg-accent); }
+.pop-e .plate.hot .n { color: inherit; }
+.pop-e .tile { height: 112px; background: #111214; display: grid; place-items: center; }
+.pop-e .tile .grin { --g-ink: #FFFFFF; --g-line: #111214; }
+.round { margin-top: 44px; padding-top: 12px; border-top: 1px solid var(--sg-rule); color: var(--sg-text-2); }
+
+/* ---------- C · THE LINE: a counter crossing a mark ---------- */
+.pop-c { width: 480px; height: 78px; display: flex; align-items: stretch; }
+.pop-c .face { width: 96px; display: grid; place-items: center; border-right: 1px solid var(--sg-rule-soft); padding-bottom: 6px; }
+.pop-c .body { position: relative; flex: 1; }
+.pop-c .num { position: absolute; left: 14px; top: 12px; font-size: 32px; line-height: 40px; }
+.pop-c .side { position: absolute; top: 13px; color: var(--sg-text-2); line-height: 15px; white-space: nowrap; }
+.pop-c .side b, .pop-c .side span { display: block; }
+.pop-c .side b { font-weight: 600; color: var(--sg-text); }
+.pop-c .ruler { position: absolute; left: 0; right: 0; bottom: 0; height: 9px; }
+.pop-c .ruler::before { content: ""; position: absolute; inset: auto 0 0 0; height: 2px;
+  background: repeating-linear-gradient(90deg, var(--sg-grat) 0 1px, transparent 1px 4px); }
+.pop-c .ruler::after { content: ""; position: absolute; inset: auto 0 0 0; height: 4px;
+  background: repeating-linear-gradient(90deg, var(--sg-grat) 0 1px, transparent 1px 20px); }
+.pop-c .whead { position: absolute; bottom: 4px; width: 24px; height: 4px; background: var(--sg-accent); }
+.pop-c .mark { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--sg-text-2); }
+.pop-c .mark-l { position: absolute; bottom: 11px; width: 60px; text-align: right; color: var(--sg-text-2); font-weight: 600; }
+.pop-c.crossed .mark { background: var(--sg-accent); width: 2px; }
+.pop-c.crossed .mark-l { color: var(--sg-text); }
+.pop-c.inv { background: var(--sg-inv-bg); }
+.pop-c.inv .num, .pop-c.inv .side b { color: var(--sg-inv-fg); }
+.pop-c.inv .grin { --g-ink: var(--sg-inv-fg); --g-line: var(--sg-inv-bg); }
+.pop-c.inv .side, .pop-c.inv .mark-l { color: var(--sg-inv-fg); }
+
+/* ---------- notes and the Stats ledger mock ---------- */
+.notes { margin-top: 38px; border-top: 1px solid var(--sg-rule); padding-top: 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
+@media (max-width: 760px) { .notes { grid-template-columns: 1fr; } }
+.notes h3 { font-family: var(--sg-mono); font-size: 10px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; margin: 0 0 8px; }
+.notes ul { margin: 0; padding-left: 16px; font-size: 12.5px; line-height: 19px; color: var(--sg-text-2); }
+.ledger { border: 1px solid var(--sg-rule); }
+.ledger div { display: flex; justify-content: space-between; align-items: center; height: 36px; padding: 0 12px; border-bottom: 1px solid var(--sg-rule-soft); }
+.ledger div:last-child { border-bottom: 0; }
+.ledger .mono { color: var(--sg-text-2); }
+.ledger .v { font-family: var(--sg-mono); font-size: 12px; font-weight: 500; }
+.ledger .next .v { color: var(--sg-text-2); }
+.lh { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
+.lh .mono:nth-child(2) { color: var(--sg-text-2); }
+.lh i { flex: 1; height: 1px; background: var(--sg-rule); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div class="mono">MouthKeys · design / word milestones · prototype · 2026-12-13</div>
+    <h1>Crossing a line: the pop</h1>
+    <p>The lifetime word count crosses 1,000, 10,000, 100,000, then every million. Right after the paste lands, the overlay says so. The grin goes full gold on the millionth word, the ten millionth and the hundred millionth; every other line gets one gold tooth running round it. It plays at real size over a terminal, with the pill finishing under it exactly as it does today, and loops; Replay plays it once.</p>
+    <div class="controls">
+      <div class="ctl"><span class="mono">Line</span><div class="seg" data-ctl="m">
+        <button data-v="1000">1K</button><button data-v="10000">10K</button><button data-v="100000">100K</button><button data-v="1000000">1M</button><button data-v="2000000">2M</button><button data-v="10000000">10M</button></div></div>
+      <div class="ctl"><span class="mono">Appearance</span><div class="seg" data-ctl="appearance"><button data-v="dark">Dark</button><button data-v="light">Light</button></div></div>
+      <div class="ctl"><span class="mono">Speed</span><div class="seg" data-ctl="speed"><button data-v="1">1×</button><button data-v="0.25">¼×</button></div></div>
+      <div class="ctl"><span class="mono">Sound sketch</span><div class="seg" data-ctl="sound"><button data-v="off">Off</button><button data-v="on">On</button></div></div>
+      <div class="ctl"><span class="mono">Loop</span><div class="seg" data-ctl="loop"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
+    </div>
+  </div>
+
+  <section class="dir" data-dir="e">
+    <div class="dir-head"><span class="tag">2</span><h2>Full gold, with the words on top</h2><span class="rule"></span><button data-replay>REPLAY</button></div>
+    <p class="lede">Round 2, after your notes. The words say what this is and type themselves in, the number in gold. Under them gold runs the icon's grin one tooth at a time, slower than before (the top row left to right, then around the bottom row right to left). On 1M and 10M the gold stays until the whole grin is gold and the placard goes gold with the last tooth; on the other lines (try 2M or 10K) one gold tooth makes the same trip and nothing stays. No chatter: the jaw opens as the gold runs, bites once, then laughs twice, slowly.</p>
+    <div class="stage"></div>
+    <div class="mono beats"><b>0.00</b> paste posted, card is there, words start typing · <b>0.56</b> the number types in gold, the gold run starts, 80 ms a tooth · <b>1.23</b> sentence complete · <b>1.68</b> full gold, placard gold, brackets, bite · <b>1.9–2.7</b> two slow laughs · <b>3.4</b> fades 120 ms</div>
+  </section>
+
+  <div class="mono round">Round 1 · kept for the record · these play on Replay only</div>
+
+  <section class="dir" data-dir="a">
+    <div class="dir-head"><span class="tag">A</span><h2>Chatter</h2><span class="rule"></span><button data-replay>REPLAY</button></div>
+    <p class="lede">A card the pill's own width opens above it. The grin's teeth chatter while the count runs up its last words, the number lands and presses once (an inversion, like a key), then three slow clacks of laughter and the brackets close around it.</p>
+    <div class="stage"></div>
+    <div class="mono beats"><b>0.00</b> paste posted, card is there · <b>0.72</b> lands on the line, presses · <b>0.90</b> brackets · <b>1.05–1.50</b> ha, ha, ha · <b>2.50</b> fades 120 ms</div>
+  </section>
+
+  <section class="dir" data-dir="b">
+    <div class="dir-head"><span class="tag">B</span><h2>Full gold</h2><span class="rule"></span><button data-replay>REPLAY</button></div>
+    <p class="lede">The app icon itself rises over the pill on a placard. Gold runs tooth by tooth along the lower jaw and back along the upper until the whole grin is gold, it laughs, the placard goes orange, then everything returns to ink and the one gold tooth.</p>
+    <div class="stage"></div>
+    <div class="mono beats"><b>0.00</b> paste posted, icon is there · <b>0.00–0.78</b> gold runs 14 teeth, jaw opens · <b>0.78–1.70</b> full gold, placard orange, three clacks · <b>1.70</b> back to one gold tooth, brackets · <b>2.60</b> fades</div>
+  </section>
+
+  <section class="dir" data-dir="c">
+    <div class="dir-head"><span class="tag">C</span><h2>The line</h2><span class="rule"></span><button data-replay>REPLAY</button></div>
+    <p class="lede">An instrument, not a card: a wide counter strip with a ruler. The grin chews through the last words, the orange write head steps along the ruler and crosses the mark, the whole strip presses once, and the number holds on the line.</p>
+    <div class="stage"></div>
+    <div class="mono beats"><b>0.00</b> paste posted, strip is there · <b>0.00–0.90</b> counts the last 30 words, head steps 4 pt a word · <b>0.90</b> crosses, strip presses · <b>1.04</b> brackets, two clacks · <b>2.60</b> fades</div>
+  </section>
+
+  <section class="dir" data-dir="d">
+    <div class="dir-head"><span class="tag">D</span><h2>Chatter, then gold</h2><span class="rule"></span><button data-replay>REPLAY</button></div>
+    <p class="lede">A and B together, and my pick: A's card and its count, and once the number has landed the gold runs the whole grin while it laughs, the number goes orange with it, then everything settles back to ink, the one gold tooth and the brackets.</p>
+    <div class="stage"></div>
+    <div class="mono beats"><b>0.00</b> paste posted, card is there · <b>0.72</b> lands, presses · <b>0.90–1.46</b> gold runs 14 teeth · <b>1.46–2.20</b> full gold, number orange, three clacks · <b>2.20</b> settles, brackets · <b>3.00</b> fades</div>
+  </section>
+
+  <div class="notes">
+    <div>
+      <h3>True of all three</h3>
+      <ul>
+        <li>It fires after the paste is posted, from the delivery outcome. Nothing runs before or during the paste.</li>
+        <li>Its own click-through panel: never key, never activates, takes no click and no keystroke. The text under it is still clickable.</li>
+        <li>A new dictation is never blocked: the pill shows as always and the pop finishes above it. It gives way to a recovery card or the history card.</li>
+        <li>Reduce Motion: the final frame for 2 s, then a cut.</li>
+        <li>Silent by default. The sound sketch (a soft key clack on each bite) is a feel call; it would follow the existing sound setting.</li>
+        <li>On upgrade nothing fires: lines already passed are recorded quietly, with their real dates read from the history.</li>
+        <li>Debug builds: a trigger fires any line on demand.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Seeing them again: Stats, under Milestones (mock)</h3>
+      <div class="lh"><span class="mono">Word lines</span><span class="mono">Lifetime · 1,067,114</span><i></i></div>
+      <div class="ledger">
+        <div><span class="mono">1,000 words</span><span class="v">JUN 27, 2026</span></div>
+        <div><span class="mono">10,000 words</span><span class="v">JUN 29, 2026</span></div>
+        <div><span class="mono">100,000 words</span><span class="v">JUL 13, 2026</span></div>
+        <div><span class="mono">1,000,000 words</span><span class="v">DEC 2, 2026</span></div>
+        <div class="next"><span class="mono">10,000,000 words</span><span class="v">8,932,886 TO GO</span></div>
+      </div>
+      <ul style="margin-top:10px"><li>Dates here are placeholders; the app reads the real ones from your history. A crossed row replays its pop on click.</li></ul>
+    </div>
+  </div>
+</div>
+
+<script>
+// ===================================================================================
+// THE GRIN, copied number for number from site/grin.js (itself ported from
+// scripts/make_app_icon.swift, DESIGN.md §17). Change it there first.
+// ===================================================================================
+const GRIN = {
+  large: { teeth: 7, width: 5, pitch: 6.4, gap: 3, gold: 4, upper: [5, 8, 9, 9, 9, 8, 5], lower: [4, 7, 9, 9, 9, 7, 4], smile: [-2.5, -1, -0.3, 0, -0.3, -1, -2.5] },
+  small: { teeth: 5, width: 6, pitch: 8, gap: 4, gold: 3, upper: [7, 11, 11, 11, 7], lower: [6, 10, 10, 10, 6], smile: [-2, 0, 0, 0, -2] },
+};
+const JAW_MAX = 3;
+function grinTeeth(m) {
+  const x0 = 32 - ((m.teeth - 1) * m.pitch + m.width) / 2, mid = 32, out = [];
+  for (let i = 0; i < m.teeth; i++) {
+    const x = x0 + i * m.pitch;
+    out.push({ i, x, w: m.width, upper: true, y: mid - m.gap / 2 - m.upper[i] + m.smile[i], h: m.upper[i] });
+    out.push({ i, x, w: m.width, upper: false, y: mid + m.gap / 2 + m.smile[i], h: m.lower[i], gold: i === m.gold });
+  }
+  return out;
+}
+function grinBounds(m) {
+  const t = grinTeeth(m);
+  const x0 = Math.min(...t.map((r) => r.x)), x1 = Math.max(...t.map((r) => r.x + r.w));
+  const y0 = Math.min(...t.map((r) => r.y)), y1 = Math.max(...t.map((r) => r.y + r.h));
+  return { x0, x1, y0, y1, w: x1 - x0, h: y1 - y0 };
+}
+function keycapPath(r, inset, near, far) {
+  const i = r.w * inset, fy = r.upper ? r.y + i * near : r.y + i * far;
+  const f = { x: r.x + i, y: fy, w: r.w - 2 * i, h: r.h - i * (near + far) }, n = (v) => +v.toFixed(3);
+  return `M${n(f.x)} ${n(f.y)}h${n(f.w)}v${n(f.h)}h${n(-f.w)}Z` +
+    `M${n(r.x)} ${n(r.y)}L${n(f.x)} ${n(f.y)}M${n(r.x + r.w)} ${n(r.y)}L${n(f.x + f.w)} ${n(f.y)}` +
+    `M${n(r.x)} ${n(r.y + r.h)}L${n(f.x)} ${n(f.y + f.h)}M${n(r.x + r.w)} ${n(r.y + r.h)}L${n(f.x + f.w)} ${n(f.y + f.h)}`;
+}
+// The live mark, px wide. Detail follows physical pixels, as DatasheetGrin does (scale x displayScale).
+function makeGrin(px) {
+  const big = GRIN.large, pad = 1, dpr = window.devicePixelRatio || 1;
+  const m = (px / (grinBounds(big).w + 2 * pad)) * dpr >= 2.3 ? big : GRIN.small;
+  const b = grinBounds(m), ppu = px / (b.w + 2 * pad), phys = ppu * dpr;
+  const vb = [b.x0 - pad, b.y0 - pad, b.w + 2 * pad, b.h + 2 * pad + JAW_MAX];
+  const det = m !== big ? null : phys >= 4.6 ? { inset: 0.22, near: 0.6, far: 1.4, lw: 0.3, a: 0.55 } : { inset: 0.24, near: 0.5, far: 1.5, lw: 0.6, a: 0.8 };
+  const tooth = (r) => `<g class="tooth ${r.upper ? "up" : "lo"}${r.gold ? " gold brand" : ""}" data-i="${r.i}"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}"/>` +
+    (det ? `<path d="${keycapPath(r, det.inset, det.near, det.far)}" stroke-width="${det.lw}" stroke-opacity="${det.a}"/>` : "") + `</g>`;
+  const teeth = grinTeeth(m);
+  const el = document.createElement("div");
+  el.innerHTML = `<svg class="grin" width="${px}" height="${(vb[3] * ppu).toFixed(1)}" viewBox="${vb.join(" ")}"><g>${teeth.filter((r) => r.upper).map(tooth).join("")}</g><g class="jaw">${teeth.filter((r) => !r.upper).map(tooth).join("")}</g></svg>`;
+  const svg = el.firstChild;
+  svg.style.marginTop = `${(JAW_MAX * ppu).toFixed(1)}px`;
+  svg.count = m.teeth;
+  svg.jaw = (u) => svg.querySelector(".jaw").setAttribute("transform", `translate(0 ${u})`);
+  svg.gild = (row, i, on) => svg.querySelector(`.tooth.${row}[data-i="${i}"]`).classList.toggle("gold", on);
+  svg.reset = () => { svg.jaw(0); svg.querySelectorAll(".tooth").forEach((t) => t.classList.toggle("gold", t.classList.contains("brand"))); };
+  return svg;
+}
+
+// ===================================================================================
+// State, controls
+// ===================================================================================
+const Q = new URLSearchParams(location.search);
+const LINES = {
+  1000: { label: "1,000", short: "1K", day: "DAY 1", saved: "25 MIN SAVED" },
+  10000: { label: "10,000", short: "10K", day: "DAY 3", saved: "4 H SAVED" },
+  100000: { label: "100,000", short: "100K", day: "DAY 17", saved: "42 H SAVED" },
+  1000000: { label: "1,000,000", short: "1M", day: "DAY 159", saved: "417 H SAVED" },
+  2000000: { label: "2,000,000", short: "2M", day: "DAY 317", saved: "833 H SAVED" },
+  10000000: { label: "10,000,000", short: "10M", day: "DAY 1,584", saved: "4,167 H SAVED" },
+};
+const S = {
+  m: LINES[Q.get("m")] ? +Q.get("m") : 1000000,
+  appearance: Q.get("appearance") === "light" ? "light" : "dark",
+  speed: +Q.get("speed") || 1,
+  sound: "off",
+  loop: Q.has("t") ? "off" : "on",
+};
+const FREEZE = Q.has("t") ? +Q.get("t") : null;       // ms: jump one direction to t and hold
+const ONLY = Q.get("dir");
+const fmt = (n) => n.toLocaleString("en-US");
+
+// A sketch of the sound: a soft key clack on each bite. Off unless switched on.
+let AC = null;
+function clack(v = 1) {
+  if (S.sound !== "on" || FREEZE != null) return;
+  AC = AC || new AudioContext();
+  const t = AC.currentTime, len = Math.floor(AC.sampleRate * 0.03), buf = AC.createBuffer(1, len, AC.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+  const n = AC.createBufferSource(); n.buffer = buf;
+  const bp = AC.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 2400; bp.Q.value = 1.1;
+  const g = AC.createGain(); g.gain.value = 0.45 * v;
+  n.connect(bp).connect(g).connect(AC.destination); n.start(t);
+  const o = AC.createOscillator(), og = AC.createGain();
+  o.frequency.setValueAtTime(170, t); o.frequency.exponentialRampToValueAtTime(85, t + 0.04);
+  og.gain.setValueAtTime(0.22 * v, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+  o.connect(og).connect(AC.destination); o.start(t); o.stop(t + 0.06);
+}
+
+// One playback: steps on a clock that follows the speed control; or, frozen, every step up to t at once.
+class Run {
+  constructor() { this.steps = []; this.timers = []; this.dead = false; }
+  at(ms, fn) { this.steps.push([ms, this.steps.length, fn]); }
+  go() {
+    this.steps.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    if (FREEZE != null) { this.steps.forEach(([ms, , fn]) => { if (ms <= FREEZE) fn(); }); return; }
+    this.steps.forEach(([ms, , fn]) => this.timers.push(setTimeout(() => { if (!this.dead) fn(); }, Math.max(0, ms + LEAD) / S.speed)));
+  }
+  cancel() { this.dead = true; this.timers.forEach(clearTimeout); }
+}
+const LEAD = 450;                                     // the stopped pill, before the paste posts
+
+// ===================================================================================
+// Stage furniture
+// ===================================================================================
+const G = {
+  check: '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.25"><path d="M3 8.5l3.2 3.2L13 4.6"/></svg>',
+  hist: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 8a5.5 5.5 0 1 0 1.7-4M2.5 3v2.5H5M8 5v3.2l2 1.3"/></svg>',
+  copy: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5.5 5.5h7v7h-7zM3.5 10.5v-7h7"/></svg>',
+  x: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+  redo: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 3v2.6h-2.6"/></svg>',
+};
+const TK = '<span class="tk tk-halo"><i></i><i></i><i></i><i></i></span><span class="tk"><i></i><i></i><i></i><i></i></span>';
+const SAID = "and when I cross a million words I want the mouth to laugh about it";
+
+function buildStage(stage, popHTML) {
+  stage.innerHTML = `
+    <div class="term">~/Projects/MouthKeys  <span style="opacity:.7">feat/word-milestones</span>
+❯ claude
+● Reading the overlay and the grin.
+
+<span class="hot">❯ </span><span class="hot said"></span><span class="cur"></span></div>
+    <div class="anchor">
+      ${popHTML}
+      <div class="ov" data-state="stopped">
+        <div class="rail"><div class="chip">${G.hist}</div><div class="chip">${G.copy}</div></div>
+        <div class="pill">
+          <div class="pill-top">
+            <div class="frozen">${SAID}</div>
+            <div class="stamp done">${G.check}</div>
+            <div class="done"><div class="hl">Pasted into c11</div><div class="meta">15 words</div></div>
+          </div>
+          <div class="pill-trace"><div class="flat"></div><div class="sq"></div><div class="timer">0:05</div></div>
+          <div class="pill-foot"><span class="mono">15 words · 172 wpm</span><span class="mono">MacBook Pro Microphone</span></div>
+        </div>
+        <div class="rail"><div class="chip">${G.x}</div><div class="chip">${G.redo}</div></div>
+      </div>
+    </div>`;
+  return { ov: stage.querySelector(".ov"), said: stage.querySelector(".said"), pop: stage.querySelector(".pop") };
+}
+
+// What every direction shares: the stopped pill, then the paste posts (t = 0), Pasted holds 600 ms and fades.
+function common(run, ui) {
+  ui.ov.className = "ov"; ui.ov.dataset.state = "stopped"; ui.said.textContent = "";
+  ui.pop.classList.remove("on", "out");
+  ui.pop.querySelectorAll(".tk").forEach((t) => t.classList.remove("on"));
+  run.at(0, () => { ui.said.textContent = SAID; ui.ov.dataset.state = "delivered"; ui.pop.classList.add("on"); });
+  run.at(600, () => ui.ov.classList.add("is-hidden"));
+}
+const brackets = (ui, on = true) => ui.pop.querySelectorAll(".tk").forEach((t) => t.classList.toggle("on", on));
+
+// ===================================================================================
+// A · CHATTER
+// ===================================================================================
+const DIRS = {};
+DIRS.a = {
+  html: `<div class="pop pop-a card">${TK}<div class="face"></div><div class="read"><span class="mono">Words spoken</span><span class="num"></span><span class="mono sub"></span></div></div>`,
+  init(ui) { ui.grin = makeGrin(118); ui.pop.querySelector(".face").append(ui.grin); ui.num = ui.pop.querySelector(".num"); ui.sub = ui.pop.querySelector(".sub"); },
+  play(run, ui, line) {
+    const L = LINES[line], N = 24;
+    ui.grin.reset(); ui.num.classList.remove("inv"); ui.num.textContent = fmt(line - N); ui.sub.textContent = `${L.day} · ${L.saved}`;
+    for (let k = 1; k <= N; k++) run.at(k * 30, () => { ui.num.textContent = fmt(line - N + k); ui.grin.jaw(k % 2 ? JAW_MAX : 0); });   // teeth chatter, 16 Hz
+    run.at(720, () => { ui.num.classList.add("inv"); ui.grin.jaw(JAW_MAX); clack(1); });                                                // lands, presses
+    run.at(900, () => { ui.num.classList.remove("inv"); ui.grin.jaw(0); brackets(ui); clack(0.8); });
+    [1050, 1350].forEach((t) => run.at(t, () => ui.grin.jaw(JAW_MAX)));                                                                 // ha, ha
+    [1200, 1500].forEach((t) => run.at(t, () => { ui.grin.jaw(0); clack(0.8); }));
+    run.at(2500, () => ui.pop.classList.add("out"));
+  },
+};
+
+// ===================================================================================
+// B · FULL GOLD
+// ===================================================================================
+DIRS.b = {
+  html: `<div class="pop pop-b">${TK}<div class="tile"></div><div class="plate"><span class="num"></span><span class="mono">Words</span></div></div>`,
+  init(ui) { ui.grin = makeGrin(128); ui.pop.querySelector(".tile").append(ui.grin); ui.num = ui.pop.querySelector(".num"); ui.plate = ui.pop.querySelector(".plate"); },
+  play(run, ui, line) {
+    const n = ui.grin.count, STEP = 56;
+    ui.grin.reset(); ui.plate.classList.remove("hot"); ui.num.textContent = LINES[line].label;
+    for (let i = 0; i < n; i++) run.at(i * STEP, () => { ui.grin.gild("lo", i, true); ui.grin.jaw(Math.min(JAW_MAX, Math.floor(i / 2))); });   // along the lower jaw
+    for (let i = 0; i < n; i++) run.at((n + i) * STEP, () => ui.grin.gild("up", n - 1 - i, true));                                         // back along the upper
+    const full = 2 * n * STEP;                                                                                                             // 784 ms
+    run.at(full, () => { ui.plate.classList.add("hot"); ui.grin.jaw(0); clack(1); });
+    [150, 450].forEach((d) => run.at(full + d, () => ui.grin.jaw(JAW_MAX)));
+    [300, 600].forEach((d) => run.at(full + d, () => { ui.grin.jaw(0); clack(0.8); }));
+    run.at(1700, () => { ui.grin.reset(); ui.plate.classList.remove("hot"); brackets(ui); });
+    run.at(2600, () => ui.pop.classList.add("out"));
+  },
+};
+
+// ===================================================================================
+// C · THE LINE
+// ===================================================================================
+DIRS.c = {
+  html: `<div class="pop pop-c card">${TK}<div class="face"></div><div class="body"><span class="num"></span>
+    <div class="side mono"><b>Words spoken</b><span class="sub"></span><span class="sub2"></span></div>
+    <div class="mark"></div><span class="mark-l mono"></span><div class="ruler"><div class="whead"></div></div></div></div>`,
+  init(ui) {
+    ui.grin = makeGrin(72); ui.pop.querySelector(".face").append(ui.grin); ui.num = ui.pop.querySelector(".num");
+    ui.sub = ui.pop.querySelector(".sub"); ui.sub2 = ui.pop.querySelector(".sub2"); ui.side = ui.pop.querySelector(".side"); ui.head = ui.pop.querySelector(".whead"); ui.mark = ui.pop.querySelector(".mark"); ui.markL = ui.pop.querySelector(".mark-l");
+  },
+  play(run, ui, line) {
+    const L = LINES[line], N = 30, X = 240;                 // the mark, pt from the body's left edge
+    const head = (k) => { ui.head.style.left = `${X - 24 - (N - k) * 4}px`; };
+    ui.grin.reset(); ui.pop.classList.remove("inv", "crossed"); ui.num.textContent = fmt(line - N); ui.sub.textContent = L.day; ui.sub2.textContent = L.saved;
+    ui.mark.style.left = `${X}px`; ui.markL.style.left = `${X - 66}px`; ui.markL.textContent = L.short; ui.side.style.left = `${X + 14}px`; head(0);
+    for (let k = 1; k <= N; k++) run.at(k * 30, () => { ui.num.textContent = fmt(line - N + k); head(k); ui.grin.jaw(k % 2 ? 2 : 0); });   // chewing, a word a step
+    run.at(900, () => { ui.pop.classList.add("inv", "crossed"); ui.grin.jaw(JAW_MAX); clack(1); });                                     // crosses, presses
+    [1, 2, 3].forEach((k) => run.at(900 + k * 30, () => head(N + k)));                                                                  // the words past the line
+    run.at(1040, () => { ui.pop.classList.remove("inv"); ui.grin.jaw(0); brackets(ui); clack(0.8); });
+    run.at(1200, () => ui.grin.jaw(JAW_MAX));
+    run.at(1350, () => { ui.grin.jaw(0); clack(0.8); });
+    run.at(2600, () => ui.pop.classList.add("out"));
+  },
+};
+
+// ===================================================================================
+// D · CHATTER, THEN GOLD: A's card and count, B's gold run once the number has landed
+// ===================================================================================
+DIRS.d = {
+  html: DIRS.a.html,
+  init: DIRS.a.init,
+  play(run, ui, line) {
+    const L = LINES[line], N = 24, n = ui.grin.count, STEP = 40, RUN = 900, FULL = RUN + 2 * n * STEP;   // 1460
+    ui.grin.reset(); ui.num.classList.remove("inv", "hot"); ui.num.textContent = fmt(line - N); ui.sub.textContent = `${L.day} · ${L.saved}`;
+    for (let k = 1; k <= N; k++) run.at(k * 30, () => { ui.num.textContent = fmt(line - N + k); ui.grin.jaw(k % 2 ? JAW_MAX : 0); });
+    run.at(720, () => { ui.num.classList.add("inv"); ui.grin.jaw(JAW_MAX); clack(1); });
+    run.at(RUN, () => { ui.num.classList.remove("inv"); ui.grin.jaw(0); clack(0.8); });
+    for (let i = 0; i < n; i++) run.at(RUN + i * STEP, () => { ui.grin.gild("lo", i, true); ui.grin.jaw(Math.min(JAW_MAX, Math.floor(i / 2))); });
+    for (let i = 0; i < n; i++) run.at(RUN + (n + i) * STEP, () => ui.grin.gild("up", n - 1 - i, true));
+    run.at(FULL, () => { ui.num.classList.add("hot"); ui.grin.jaw(0); clack(1); });
+    [150, 450].forEach((d) => run.at(FULL + d, () => ui.grin.jaw(JAW_MAX)));
+    [300, 600].forEach((d) => run.at(FULL + d, () => { ui.grin.jaw(0); clack(0.8); }));
+    run.at(2200, () => { ui.grin.reset(); ui.num.classList.remove("hot"); brackets(ui); });
+    run.at(3000, () => ui.pop.classList.add("out"));
+  },
+};
+
+// ===================================================================================
+// E · ROUND 2: "You have now spoken N words" typed in on top, the grin filling with gold under it
+// ===================================================================================
+DIRS.e = {
+  html: `<div class="pop pop-e">${TK}<div class="plate"><span class="say"></span></div><div class="tile"></div></div>`,
+  init(ui) { ui.grin = makeGrin(132); ui.pop.querySelector(".tile").append(ui.grin); ui.plate = ui.pop.querySelector(".plate"); ui.say = ui.pop.querySelector(".say"); },
+  play(run, ui, line) {
+    const L = LINES[line], n = ui.grin.count, STEP = 80;
+    // Gold lines: the millionth word, the ten millionth, the hundred millionth (Atin, 2026-12-13).
+    const fullGold = line >= 1000000 && /^10*$/.test(String(line));
+    // The sentence, a character at a time: prose at 28 ms, the number's digits at 55 ms.
+    const chars = [];
+    [["", "You have now spoken ", 28], ["n", L.label, 55], ["", " words", 28]].forEach(([cls, text, dt]) => [...text].forEach((ch) => chars.push({ cls, ch, dt })));
+    const span = (list) => list.map((c) => (c.cls ? `<span class="${c.cls}">${c.ch}</span>` : c.ch)).join("");
+    const show = (k) => { ui.say.innerHTML = span(chars.slice(0, k)) + (k < chars.length ? '<span class="caret"></span>' : "") + `<span class="rest">${span(chars.slice(k))}</span>`; };
+    ui.grin.reset(); ui.plate.classList.remove("hot"); show(0);
+    let t = 0, numberAt = null;
+    chars.forEach((c, i) => { if (c.cls === "n" && numberAt == null) numberAt = t; t += c.dt; run.at(t, () => show(i + 1)); });
+    // The gold run starts with the number: the top row left to right, then around the bottom row right to left
+    // (Atin, 2026-12-13). The jaw opens as it goes.
+    const FULL = numberAt + 2 * n * STEP;
+    for (let i = 0; i < 2 * n; i++) run.at(numberAt + i * STEP, () => {
+      const row = i < n ? "up" : "lo", idx = i < n ? i : 2 * n - 1 - i;
+      if (!fullGold) ui.grin.reset();                         // not a gold line: one gold tooth travels, nothing stays
+      ui.grin.gild(row, idx, true);
+      ui.grin.jaw(Math.min(JAW_MAX, Math.floor(Math.min(i, n - 1) / 2)));
+    });
+    run.at(FULL, () => { if (fullGold) ui.plate.classList.add("hot"); else ui.grin.reset(); ui.grin.jaw(0); brackets(ui); clack(1); });   // the bite
+    [250, 750].forEach((d) => run.at(FULL + d, () => ui.grin.jaw(JAW_MAX)));                                                              // ha
+    [500, 1000].forEach((d) => run.at(FULL + d, () => { ui.grin.jaw(0); clack(0.8); }));
+    run.at(FULL + 1750, () => ui.pop.classList.add("out"));
+  },
+};
+
+// ===================================================================================
+// Wiring
+// ===================================================================================
+const stages = {};
+document.querySelectorAll(".dir").forEach((sec) => {
+  const id = sec.dataset.dir, d = DIRS[id];
+  if (ONLY && ONLY !== id) { sec.style.display = "none"; return; }
+  const ui = buildStage(sec.querySelector(".stage"), d.html);
+  d.init(ui);
+  stages[id] = { ui, run: null };
+  sec.querySelector("[data-replay]").addEventListener("click", () => { stopLoop(); play(id); });
+});
+function play(id) {
+  const st = stages[id]; if (!st) return;
+  if (st.run) st.run.cancel();
+  st.run = new Run();
+  common(st.run, st.ui);
+  DIRS[id].play(st.run, st.ui, S.m);
+  st.run.go();
+}
+let loopTimers = [];
+function stopLoop() { loopTimers.forEach(clearTimeout); loopTimers = []; }
+function loop() {
+  stopLoop();
+  const ids = Object.keys(stages).filter((id) => id === "e" || ONLY), SLOT = 4300;
+  ids.forEach((id, i) => loopTimers.push(setTimeout(() => play(id), (i * SLOT) / S.speed)));
+  if (S.loop === "on") loopTimers.push(setTimeout(loop, (ids.length * SLOT + 600) / S.speed));
+}
+function apply() {
+  document.documentElement.dataset.appearance = S.appearance;
+  document.documentElement.style.setProperty("--k", 1 / S.speed);
+  document.querySelectorAll(".seg").forEach((seg) => seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === String(S[seg.dataset.ctl])))));
+}
+document.querySelectorAll(".seg").forEach((seg) => seg.addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  const key = seg.dataset.ctl; S[key] = key === "m" || key === "speed" ? +b.dataset.v : b.dataset.v;
+  apply();
+  if (key === "sound" && S.sound === "on") { AC = AC || new AudioContext(); AC.resume(); }
+  if (key === "loop" && S.loop === "off") { stopLoop(); return; }
+  if (key !== "sound") { Object.values(stages).forEach((s) => s.run && s.run.cancel()); loop(); }
+}));
+apply();
+if (FREEZE != null) Object.keys(stages).forEach(play); else { Object.keys(stages).forEach((id) => { const st = stages[id]; common(new Run(), st.ui); }); loop(); }
+</script>
+</body>
+</html>

@@ -43,6 +43,10 @@ enum DeliveryDebugTriggers {
     /// DEBUG_DELIVERY targets mic=x,y,w,h card=x,y,w,h|none rows=Name A|Name B.
     static let logOverlayTargets = Notification.Name("com.stage11.mouthkeys.debug.logOverlayTargets")
 
+    /// Shows the word-milestone pop; `object` is the threshold as a decimal String ("1000",
+    /// "1000000"), 1,000,000 when missing or unparsable. Never changes the lifetime count.
+    static let showWordMilestone = Notification.Name("com.stage11.mouthkeys.debug.showWordMilestone")
+
     /// Set by ContentView once the hotkey manager exists.
     static var onToggleDictation: (() -> Void)?
 
@@ -116,6 +120,13 @@ enum DeliveryDebugTriggers {
                         "card=\(frames.card.map(Self.topLeft) ?? "none") rows=\(rows)",
                     source: "DeliveryDebugTriggers"
                 )
+            }
+        })
+        self.observers.append(center.addObserver(forName: self.showWordMilestone, object: nil, queue: .main) { note in
+            let threshold = (note.object as? String).flatMap { Int($0) } ?? 1_000_000
+            MainActor.assumeIsolated {
+                DebugLogger.shared.info("DEBUG_DELIVERY showWordMilestone threshold=\(threshold)", source: "DeliveryDebugTriggers")
+                WordMilestoneCelebration.shared.celebrate(threshold: threshold, source: .debug)
             }
         })
         DebugLogger.shared.info("Delivery debug triggers enabled", source: "DeliveryDebugTriggers")

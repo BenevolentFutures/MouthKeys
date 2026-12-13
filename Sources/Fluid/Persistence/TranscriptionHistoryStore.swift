@@ -228,10 +228,14 @@ nonisolated final class TranscriptionHistoryWriter: @unchecked Sendable {
 
 @MainActor
 final class TranscriptionHistoryStore: ObservableObject {
-    static let shared = TranscriptionHistoryStore()
+    static let shared = TranscriptionHistoryStore(milestones: WordMilestoneStore.shared)
 
     private let defaults: UserDefaults
     private let writer: TranscriptionHistoryWriter
+
+    /// The lifetime word counter this history reconciles into after a load or a restore. Only the
+    /// shared store has one, so test instances never touch the app's counter.
+    private let milestones: WordMilestoneStore?
 
     private enum Keys {
         static let transcriptionHistory = "TranscriptionHistoryEntries"
@@ -255,8 +259,13 @@ final class TranscriptionHistoryStore: ObservableObject {
     let presence = TranscriptionHistoryPresence()
 
     /// `defaults` is injectable so tests and benchmarks never touch the app's own history.
-    init(defaults: UserDefaults = .standard, statsSettleDelay: TimeInterval = 1) {
+    init(
+        defaults: UserDefaults = .standard,
+        statsSettleDelay: TimeInterval = 1,
+        milestones: WordMilestoneStore? = nil
+    ) {
         self.defaults = defaults
+        self.milestones = milestones
         self.writer = TranscriptionHistoryWriter(defaults: defaults, key: Keys.transcriptionHistory)
         self.stats = TranscriptionStatsModel(settleDelay: statsSettleDelay)
         self.stats.historySource = { [weak self] in self?.entries ?? [] }
@@ -407,6 +416,7 @@ final class TranscriptionHistoryStore: ObservableObject {
         self.updateEntries(stats: .immediate) { $0 = sorted }
         self.selectedEntryID = self.entries.first?.id
         self.saveEntries()
+        self.milestones?.reconcile(withHistory: self.entries)
     }
 
     func attachAudio(_ audio: DictationAudioMetadata, to entryID: UUID) {
@@ -487,6 +497,7 @@ final class TranscriptionHistoryStore: ObservableObject {
             return
         }
         self.updateEntries(stats: .immediate) { $0 = decoded }
+        self.milestones?.reconcile(withHistory: self.entries)
     }
 
     /// Hands the current history to the background writer. Encoding thousands of entries on

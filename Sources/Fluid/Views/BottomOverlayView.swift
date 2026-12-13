@@ -1343,6 +1343,8 @@ final class BottomOverlayHistoryMenuController: ObservableObject {
         self.updateMenuContentIfNeeded()
         self.attachToParentWindowIfNeeded()
         self.updateMenuSizeAndPosition()
+        // The card opens where a word-milestone pop would be.
+        WordMilestonePopController.shared.dismiss()
         self.menuWindow?.orderFrontRegardless()
         self.isOpen = true
     }

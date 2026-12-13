@@ -7639,6 +7639,472 @@ final class TranscriptionStatsSnapshotTests: XCTestCase {
     }
 }
 
+/// The lifetime word lines: the arithmetic, the counter, and its silent reconcile with the history.
+@MainActor
+final class WordMilestoneTests: XCTestCase {
+    private var suiteName = ""
+    private var defaults: UserDefaults!
+    private let base = Date(timeIntervalSince1970: 1_800_000_000)
+
+    override func setUp() {
+        super.setUp()
+        self.suiteName = "MouthKeysWordMilestoneTests.\(UUID().uuidString)"
+        self.defaults = UserDefaults(suiteName: self.suiteName)
+    }
+
+    override func tearDown() {
+        self.defaults.removePersistentDomain(forName: self.suiteName)
+        super.tearDown()
+    }
+
+    private func entry(words: Int, daysAgo: Int) -> TranscriptionHistoryEntry {
+        TranscriptionHistoryEntry(
+            timestamp: self.base.addingTimeInterval(-Double(daysAgo) * 86_400),
+            rawText: "raw",
+            processedText: Array(repeating: "word", count: words).joined(separator: " "),
+            appName: "c11",
+            windowTitle: "",
+            wasAIProcessed: false
+        )
+    }
+
+    func testLineArithmetic() {
+        XCTAssertEqual(WordMilestones.crossed(from: 0, to: 999), [])
+        XCTAssertEqual(WordMilestones.crossed(from: 999, to: 1_000), [1_000], "Reaching a line exactly crosses it")
+        XCTAssertEqual(WordMilestones.crossed(from: 1_000, to: 1_001), [], "A line is crossed once")
+        XCTAssertEqual(WordMilestones.crossed(from: 500, to: 1_200_000), [1_000, 10_000, 100_000, 1_000_000])
+        XCTAssertEqual(WordMilestones.crossed(from: 20, to: 10), [])
+        XCTAssertEqual(WordMilestones.crossed(from: 0, to: 1_067_114), [1_000, 10_000, 100_000, 1_000_000])
+        XCTAssertEqual(WordMilestones.crossed(from: 100_000, to: 999_999), [], "Nothing between 100,000 and the first million")
+        // Every million after the first.
+        XCTAssertEqual(WordMilestones.crossed(from: 1_067_114, to: 2_000_000), [2_000_000])
+        XCTAssertEqual(WordMilestones.crossed(from: 1_999_999, to: 4_000_010), [2_000_000, 3_000_000, 4_000_000])
+        XCTAssertEqual(WordMilestones.crossed(from: 2_000_000, to: 2_999_999), [])
+        XCTAssertEqual(WordMilestones.next(after: 0), 1_000)
+        XCTAssertEqual(WordMilestones.next(after: 1_000), 10_000)
+        XCTAssertEqual(WordMilestones.next(after: 100_000), 1_000_000)
+        XCTAssertEqual(WordMilestones.next(after: 1_067_114), 2_000_000)
+        XCTAssertEqual(WordMilestones.next(after: 9_999_999), 10_000_000)
+        XCTAssertEqual(WordMilestones.next(after: Int.max), Int.max, "The top of the range does not overflow")
+        XCTAssertEqual(
+            WordMilestones.crossed(from: 0, to: Int.max).count,
+            WordMilestones.early.count + WordMilestones.mostLinesAtOnce,
+            "A corrupt count cannot ask for trillions of lines"
+        )
+        XCTAssertEqual(
+            [1_000, 100_000, 1_000_000, 2_000_000, 10_000_000, 11_000_000, 100_000_000].map(WordMilestones.isGold),
+            [false, false, true, false, true, false, true],
+            "Gold on the millionth word, the ten millionth and the hundred millionth"
+        )
+        XCTAssertEqual(WordMilestones.label(1_000), "1,000")
+        XCTAssertEqual(WordMilestones.label(1_000_000), "1,000,000")
+        XCTAssertEqual(WordMilestones.label(100_000), "100,000")
+        XCTAssertEqual(WordMilestones.label(10_000_000_000), "10,000,000,000")
+    }
+
+    func testADictationCrossingALineRecordsAndQueuesIt() {
+        let store = WordMilestoneStore(defaults: self.defaults)
+        XCTAssertNil(store.recordDictation(words: 999, at: self.base))
+        XCTAssertNil(store.pendingCelebration)
+        XCTAssertEqual(store.recordDictation(words: 2, at: self.base), 1_000)
+        XCTAssertEqual(store.lifetimeWords, 1_001)
+        XCTAssertEqual(store.records, [WordMilestoneRecord(threshold: 1_000, reachedAt: self.base, source: .dictation)])
+        XCTAssertEqual(store.pendingCelebration, 1_000)
+        XCTAssertNil(store.recordDictation(words: 50, at: self.base), "A line already crossed is not crossed again")
+    }
+
+    func testEmptyAndWhitespaceTextCountNothing() {
+        let store = WordMilestoneStore(defaults: self.defaults)
+        XCTAssertNil(store.recordDictation(text: "   \n "))
+        XCTAssertNil(store.recordDictation(words: 0))
+        XCTAssertNil(store.recordDictation(words: -5))
+        XCTAssertEqual(store.lifetimeWords, 0)
+        store.recordDictation(text: "three words here")
+        XCTAssertEqual(store.lifetimeWords, 3)
+    }
+
+    func testOneDictationCrossingTwoLinesRecordsBothAndCelebratesTheHighest() {
+        let store = WordMilestoneStore(defaults: self.defaults)
+        store.recordDictation(words: 500, at: self.base)
+        XCTAssertEqual(store.recordDictation(words: 10_000, at: self.base.addingTimeInterval(60)), 10_000)
+        XCTAssertEqual(store.records.map(\.threshold), [1_000, 10_000])
+        XCTAssertEqual(Set(store.records.map(\.reachedAt)), [self.base.addingTimeInterval(60)])
+        XCTAssertEqual(store.pendingCelebration, 10_000)
+    }
+
+    func testDeletingHistoryNeverLowersTheCountOrUncrossesALine() {
+        let milestones = WordMilestoneStore(defaults: self.defaults)
+        let history = TranscriptionHistoryStore(defaults: self.defaults, statsSettleDelay: 0, milestones: milestones)
+        history.restore(from: [self.entry(words: 700, daysAgo: 2), self.entry(words: 800, daysAgo: 1)])
+        XCTAssertEqual(milestones.lifetimeWords, 1_500)
+        XCTAssertEqual(milestones.records.map(\.threshold), [1_000])
+
+        history.deleteEntries(ids: Set(history.entries.map(\.id)))
+        XCTAssertTrue(history.entries.isEmpty)
+        history.restore(from: [])
+        XCTAssertEqual(milestones.lifetimeWords, 1_500)
+        XCTAssertEqual(milestones.records.map(\.threshold), [1_000])
+
+        history.restore(from: [self.entry(words: 100, daysAgo: 0)])
+        XCTAssertEqual(milestones.lifetimeWords, 1_500, "A smaller history changes nothing")
+        history.flushPendingWrites()
+    }
+
+    func testFirstRunSeedsFromHistoryWithTheCrossingEntriesDatesAndNoCelebration() {
+        let entries = [
+            self.entry(words: 100, daysAgo: 0),
+            self.entry(words: 9_000, daysAgo: 1),
+            self.entry(words: 600, daysAgo: 2),
+            self.entry(words: 600, daysAgo: 3),
+        ]
+        let seeded = entries.sorted { $0.timestamp < $1.timestamp }
+        let store = WordMilestoneStore(defaults: self.defaults)
+        store.reconcile(withHistory: entries)
+
+        XCTAssertEqual(store.lifetimeWords, 10_300)
+        XCTAssertEqual(store.records.map(\.threshold), [1_000, 10_000])
+        XCTAssertEqual(store.records.map(\.source), [.history, .history])
+        XCTAssertEqual(store.records[0].reachedAt, seeded[1].timestamp, "1,000 was crossed by the second entry, oldest first")
+        XCTAssertEqual(store.records[1].reachedAt, seeded[2].timestamp)
+        XCTAssertNil(store.pendingCelebration)
+    }
+
+    func testTheSeedWalkDoesNotAssumeTheHistoryOrder() {
+        let entries = [
+            self.entry(words: 600, daysAgo: 3),
+            self.entry(words: 100, daysAgo: 0),
+            self.entry(words: 600, daysAgo: 2),
+            self.entry(words: 450, daysAgo: 1),
+        ]
+        let store = WordMilestoneStore(defaults: self.defaults)
+        store.reconcile(withHistory: entries)
+        XCTAssertEqual(store.records.map(\.threshold), [1_000])
+        XCTAssertEqual(store.records[0].reachedAt, entries[2].timestamp)
+    }
+
+    func testARestoreRaisesTheCountSilently() {
+        let milestones = WordMilestoneStore(defaults: self.defaults)
+        let history = TranscriptionHistoryStore(defaults: self.defaults, statsSettleDelay: 0, milestones: milestones)
+        milestones.recordDictation(words: 40, at: self.base)
+        history.restore(from: [self.entry(words: 30, daysAgo: 1)])
+        XCTAssertEqual(milestones.lifetimeWords, 40, "A history with fewer words changes nothing")
+
+        history.restore(from: [self.entry(words: 12_000, daysAgo: 5)])
+        XCTAssertEqual(milestones.lifetimeWords, 12_000)
+        XCTAssertEqual(milestones.records.map(\.threshold), [1_000, 10_000])
+        XCTAssertEqual(milestones.records.map(\.source), [.history, .history])
+        XCTAssertNil(milestones.pendingCelebration)
+        history.flushPendingWrites()
+    }
+
+    func testAHistoryInstanceWithoutAStoreLeavesTheCounterAlone() {
+        let milestones = WordMilestoneStore(defaults: self.defaults)
+        let history = TranscriptionHistoryStore(defaults: self.defaults, statsSettleDelay: 0)
+        history.restore(from: [self.entry(words: 5_000, daysAgo: 1)])
+        XCTAssertEqual(milestones.lifetimeWords, 0)
+        history.flushPendingWrites()
+    }
+
+    func testALineRecordedByADictationIsNotRecordedAgainByTheHistory() {
+        let store = WordMilestoneStore(defaults: self.defaults)
+        store.recordDictation(words: 1_001, at: self.base)
+        store.reconcile(withHistory: [self.entry(words: 1_500, daysAgo: 1)])
+        XCTAssertEqual(store.lifetimeWords, 1_500)
+        XCTAssertEqual(store.records, [WordMilestoneRecord(threshold: 1_000, reachedAt: self.base, source: .dictation)])
+    }
+
+    func testTheCountLinesAndPendingCelebrationSurviveARelaunch() {
+        let first = WordMilestoneStore(defaults: self.defaults)
+        first.recordDictation(words: 1_200, at: self.base)
+
+        let second = WordMilestoneStore(defaults: self.defaults)
+        XCTAssertEqual(second.lifetimeWords, 1_200)
+        XCTAssertEqual(second.records, first.records)
+        XCTAssertEqual(second.pendingCelebration, 1_000)
+
+        second.recordDictation(words: 9_000, at: self.base.addingTimeInterval(10))
+        XCTAssertEqual(second.pendingCelebration, 10_000, "A later crossing replaces the pending line with the higher one")
+        XCTAssertEqual(WordMilestoneStore(defaults: self.defaults).pendingCelebration, 10_000)
+    }
+
+    func testAPlayedCelebrationIsClearedOnDiskAndAHigherPendingLineStays() {
+        let store = WordMilestoneStore(defaults: self.defaults)
+        store.recordDictation(words: 1_000, at: self.base)
+        store.clearPendingCelebration(10_000)
+        XCTAssertEqual(store.pendingCelebration, 1_000, "Only the line that played is cleared")
+        store.clearPendingCelebration(1_000)
+        XCTAssertNil(store.pendingCelebration)
+        XCTAssertNil(WordMilestoneStore(defaults: self.defaults).pendingCelebration)
+    }
+
+    func testALineTheStoredLedgerLostIsPutBack() {
+        // Damaged records beside a good count: the lines the count has reached come back, dated
+        // from the history where it reaches them.
+        self.defaults.set(1_500_000, forKey: "WordMilestoneLifetimeWords")
+        self.defaults.set(Data("not json".utf8), forKey: "WordMilestoneRecords")
+        let store = WordMilestoneStore(defaults: self.defaults)
+        XCTAssertTrue(store.records.isEmpty)
+        let history = [self.entry(words: 300, daysAgo: 1), self.entry(words: 900, daysAgo: 3)]
+        store.reconcile(withHistory: history)
+        XCTAssertEqual(store.lifetimeWords, 1_500_000, "The count is not lowered to the history's")
+        XCTAssertEqual(store.records.map(\.threshold), [1_000, 10_000, 100_000, 1_000_000])
+        XCTAssertEqual(store.records[0].reachedAt, history[0].timestamp, "1,000 was crossed by the newer entry")
+        XCTAssertEqual(Set(store.records.map(\.source)), [.history])
+        XCTAssertNil(store.pendingCelebration)
+        XCTAssertEqual(store.ledger.records.count, 4)
+    }
+
+    func testTheLedgerFollowsADictationOnlyOnceItHasSettled() async throws {
+        let store = WordMilestoneStore(defaults: self.defaults, settleDelay: 0.05)
+        store.recordDictation(words: 1_200, at: self.base)
+        XCTAssertEqual(store.lifetimeWords, 1_200)
+        XCTAssertEqual(
+            store.ledger,
+            WordMilestoneStore.Ledger(lifetimeWords: 0, records: []),
+            "Nothing is published on the stop path, so an open Stats page does not re-render before the paste"
+        )
+        let deadline = Date().addingTimeInterval(3)
+        while store.ledger.lifetimeWords != 1_200, Date() < deadline {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(store.ledger.lifetimeWords, 1_200)
+        XCTAssertEqual(store.ledger.records.map(\.threshold), [1_000])
+
+        // A reconcile is not on the stop path: it shows at once.
+        store.reconcile(withHistory: [self.entry(words: 12_000, daysAgo: 1)])
+        XCTAssertEqual(store.ledger.lifetimeWords, 12_000)
+        XCTAssertEqual(store.ledger.records.map(\.threshold), [1_000, 10_000])
+    }
+
+    func testTheTestHostsSharedCounterStaysOutOfTheDebugBuildsDefaults() {
+        XCTAssertTrue(TestHostQuietMode.isActive)
+        let before = UserDefaults.standard.object(forKey: "WordMilestoneLifetimeWords") as? Int
+        WordMilestoneStore.shared.recordDictation(words: 7, at: self.base)
+        XCTAssertEqual(UserDefaults.standard.object(forKey: "WordMilestoneLifetimeWords") as? Int, before)
+    }
+
+    func testACelebrationStaysPendingUntilItsPopHasPlayed() {
+        let celebration = WordMilestoneCelebration.shared
+        let savedPresenter = celebration.presenter
+        defer { celebration.presenter = savedPresenter }
+        var shown: [(threshold: Int, source: WordMilestoneCelebration.Source)] = []
+        var finish: [(Bool) -> Void] = []
+        celebration.presenter = { threshold, source, finished in
+            shown.append((threshold, source))
+            finish.append(finished)
+        }
+
+        // The test host's shared counter (in memory): cross its next line.
+        let store = WordMilestoneStore.shared
+        let line = WordMilestones.next(after: store.lifetimeWords)
+        XCTAssertEqual(store.recordDictation(words: line - store.lifetimeWords, at: self.base), line)
+        XCTAssertTrue(shown.isEmpty, "Nothing shows before the text is delivered")
+
+        celebration.dictationDelivered()
+        celebration.dictationDelivered()
+        XCTAssertEqual(shown.map(\.threshold), [line], "A second delivery does not restart a pop on its way")
+        XCTAssertEqual(shown.first?.source, .dictation)
+        XCTAssertEqual(store.pendingCelebration, line, "Still pending while the pop plays")
+
+        // A recovery card took its place (or it could not show): the celebration is kept.
+        finish[0](false)
+        XCTAssertEqual(store.pendingCelebration, line)
+        celebration.dictationDelivered()
+        XCTAssertEqual(shown.map(\.threshold), [line, line], "It comes back with the next delivered dictation")
+
+        finish[1](true)
+        XCTAssertNil(store.pendingCelebration, "Played: used up")
+        celebration.dictationDelivered()
+        XCTAssertEqual(shown.count, 2)
+        XCTAssertFalse(WordMilestonePopController.shared.isShowing, "The test host never shows the pop")
+    }
+
+    func testCorruptStoredDataReadsAsEmpty() {
+        self.defaults.set(Data("not json".utf8), forKey: "WordMilestoneRecords")
+        self.defaults.set("many", forKey: "WordMilestoneLifetimeWords")
+        self.defaults.set(-4, forKey: "WordMilestonePendingCelebration")
+        let store = WordMilestoneStore(defaults: self.defaults)
+        XCTAssertEqual(store.lifetimeWords, 0)
+        XCTAssertTrue(store.records.isEmpty)
+        XCTAssertNil(store.pendingCelebration)
+        XCTAssertEqual(store.recordDictation(words: 1_000, at: self.base), 1_000)
+    }
+}
+
+/// The word-milestone pop: its timing as a pure function of the time since it appeared, and the
+/// card drawn into bitmaps (no window, nothing on screen). Set
+/// TEST_RUNNER_MOUTHKEYS_RENDER_DIR=<folder> to keep stills of both appearances and every frame
+/// of the pop at 30 a second (a gold line in both appearances, a line that is not gold in dark).
+@MainActor
+final class WordMilestonePopTests: XCTestCase {
+    private typealias Pop = WordMilestoneChoreography
+    private let line = 1_000_000
+
+    func testTheWordsTypeInAndTheNumberBringsTheGold() {
+        let start = Pop.frame(at: 0, threshold: self.line)
+        XCTAssertEqual(start.typed, 0)
+        XCTAssertEqual(start.gilding, .brand)
+        XCTAssertEqual(start.jaw, 0)
+        XCTAssertFalse(start.placardIsGold)
+        XCTAssertFalse(start.showsBrackets)
+
+        XCTAssertEqual(Pop.frame(at: 0.3, threshold: self.line).typed, 10, "Prose types a letter every 28 ms")
+        XCTAssertEqual(Pop.frame(at: 0.3, threshold: self.line).gilding, .brand, "No gold before the number")
+
+        let numberStarts = Pop.frame(at: Pop.numberAt + 0.01, threshold: self.line)
+        XCTAssertEqual(numberStarts.typed, Pop.prefix.count)
+        XCTAssertEqual(numberStarts.gilding, .run(1), "The gold run starts with the number")
+
+        XCTAssertEqual(Pop.sentence(self.line), "You have now spoken 1,000,000 words")
+        XCTAssertEqual(Pop.frame(at: Pop.typedAt(self.line) + 0.01, threshold: self.line).typed, Pop.sentence(self.line).count)
+        XCTAssertLessThan(Pop.typedAt(self.line), 1.3, "The sentence explains the pop within about a second")
+        XCTAssertLessThan(Pop.typedAt(10_000_000), Pop.runEndsAt, "The words are complete before full gold")
+    }
+
+    func testTheGoldRunsOneToothAtATimeThenTheJawLaughsSlowly() {
+        XCTAssertEqual(Pop.frame(at: Pop.numberAt + 0.5, threshold: self.line).gilding, .run(7), "80 ms a tooth")
+        XCTAssertEqual(Pop.frame(at: Pop.runEndsAt - 0.01, threshold: self.line).gilding, .run(14))
+        XCTAssertFalse(Pop.frame(at: Pop.runEndsAt - 0.01, threshold: self.line).placardIsGold)
+        XCTAssertEqual(Pop.frame(at: Pop.runEndsAt - 0.01, threshold: self.line).jaw, DatasheetGrinGeometry.maxJaw, "Open by the end of the run")
+
+        let full = Pop.frame(at: Pop.runEndsAt + 0.01, threshold: self.line)
+        XCTAssertEqual(full.gilding, .run(14))
+        XCTAssertTrue(full.placardIsGold)
+        XCTAssertTrue(full.showsBrackets)
+        XCTAssertEqual(full.jaw, 0, "The bite")
+
+        // Two laughs, a quarter second open and a quarter closed: nothing chatters.
+        let jaws = [0.3, 0.55, 0.8, 1.1, 1.6].map { Pop.frame(at: Pop.runEndsAt + $0, threshold: self.line).jaw }
+        XCTAssertEqual(jaws, [3, 0, 3, 0, 0])
+        var changes = 0
+        var previous = Pop.frame(at: 0, threshold: self.line).jaw
+        for tick in 0..<Int(Pop.duration(reducedMotion: false) * 1000) {
+            let jaw = Pop.frame(at: Double(tick) / 1000, threshold: self.line).jaw
+            if jaw != previous { changes += 1 }
+            previous = jaw
+        }
+        XCTAssertLessThanOrEqual(changes, 8, "The jaw moves a handful of times in the whole pop")
+
+        XCTAssertEqual(Pop.duration(reducedMotion: false), Pop.fadeAt + DatasheetTheme.Motion.dismiss, accuracy: 0.0001, "A 120 ms fade ends it")
+        XCTAssertLessThan(Pop.duration(reducedMotion: false), 4, "Short")
+    }
+
+    /// The panel redraws the card only at `changeTimes`: drawing at those moments must show every
+    /// picture the pop goes through, in order, and nothing else.
+    func testTheCardIsRedrawnOnlyWhenSomethingChanges() {
+        for line in [1_000, self.line, 2_000_000, 10_000_000] {
+            func distinct(_ frames: [WordMilestonePopFrame]) -> [WordMilestonePopFrame] {
+                frames.reduce(into: []) { kept, frame in
+                    if kept.last != frame { kept.append(frame) }
+                }
+            }
+            let times = Pop.changeTimes(threshold: line)
+            XCTAssertEqual(times.first, 0, "\(line)")
+            XCTAssertEqual(times, times.sorted(), "\(line)")
+            XCTAssertLessThan(try XCTUnwrap(times.last), Pop.fadeAt, "\(line): nothing changes during the hold before the fade")
+            XCTAssertLessThan(times.count, 70, "\(line): a few dozen redraws, not a frame clock")
+            let stepped = distinct(times.map { Pop.frame(at: $0 + Pop.stepSlack, threshold: line) })
+            // Every half millisecond between whole ones, so no sample sits on a step's own moment.
+            let fine = distinct((0..<Int(Pop.fadeAt * 1000)).map { Pop.frame(at: (Double($0) + 0.5) / 1000, threshold: line) })
+            XCTAssertEqual(stepped, fine, "\(line)")
+        }
+        XCTAssertEqual(Pop.changeTimes(threshold: self.line, reducedMotion: true), [0])
+    }
+
+    func testALineThatIsNotGoldGetsOneTravellingToothAndAnInkPlacard() {
+        for line in [1_000, 100_000, 2_000_000, 11_000_000] {
+            XCTAssertEqual(Pop.frame(at: Pop.numberAt + 0.01, threshold: line).gilding, .travelling(0), "\(line)")
+            XCTAssertEqual(Pop.frame(at: Pop.numberAt + 0.5, threshold: line).gilding, .travelling(6), "\(line)")
+            let done = Pop.frame(at: Pop.runEndsAt + 0.01, threshold: line)
+            XCTAssertEqual(done.gilding, .brand, "\(line): nothing stays gold but the mark's own tooth")
+            XCTAssertFalse(done.placardIsGold, "\(line)")
+            XCTAssertTrue(done.showsBrackets, "\(line)")
+            XCTAssertEqual(done.jaw, 0, "\(line): the bite")
+            XCTAssertEqual(Pop.frame(at: Pop.runEndsAt + 0.3, threshold: line).jaw, 3, "\(line): it still laughs")
+            let still = Pop.frame(at: 0.1, threshold: line, reducedMotion: true)
+            XCTAssertEqual(still.gilding, .brand, "\(line)")
+            XCTAssertFalse(still.placardIsGold, "\(line)")
+        }
+        XCTAssertTrue(Pop.frame(at: Pop.runEndsAt + 0.01, threshold: 10_000_000).placardIsGold)
+        let travelling = DatasheetGrinGilding.travelling(8)
+        XCTAssertEqual((0..<7).map { travelling.isGold(upper: false, index: $0, teeth: 7) }, [false, false, false, false, false, true, false])
+        XCTAssertFalse((0..<7).contains { travelling.isGold(upper: true, index: $0, teeth: 7) })
+    }
+
+    func testTheRunGoesAlongTheTopRowThenBackAlongTheBottom() {
+        let third = DatasheetGrinGilding.run(3)
+        XCTAssertEqual((0..<7).map { third.isGold(upper: true, index: $0, teeth: 7) }, [true, true, true, false, false, false, false])
+        XCTAssertFalse((0..<7).contains { third.isGold(upper: false, index: $0, teeth: 7) })
+        let ninth = DatasheetGrinGilding.run(9)
+        XCTAssertTrue((0..<7).allSatisfy { ninth.isGold(upper: true, index: $0, teeth: 7) })
+        XCTAssertEqual((0..<7).map { ninth.isGold(upper: false, index: $0, teeth: 7) }, [false, false, false, false, false, true, true])
+        XCTAssertFalse((0..<7).contains { DatasheetGrinGilding.brand.isGold(upper: true, index: $0, teeth: 7) })
+    }
+
+    func testReducedMotionShowsTheFinishedCardThenCuts() {
+        let frame = Pop.frame(at: 0.1, threshold: self.line, reducedMotion: true)
+        XCTAssertEqual(frame.typed, Pop.sentence(self.line).count)
+        XCTAssertEqual(frame.gilding, .run(14))
+        XCTAssertTrue(frame.placardIsGold)
+        XCTAssertEqual(frame.jaw, 0)
+        XCTAssertTrue(frame.showsBrackets)
+        XCTAssertEqual(Pop.duration(reducedMotion: true), Pop.reducedHold)
+    }
+
+    func testThePopSitsAboveThePillAndInsideTheScreen() throws {
+        try XCTSkipIf(NSScreen.screens.isEmpty, "No screen on this host")
+        let screen = try XCTUnwrap(NSScreen.screens.first)
+        let frame = WordMilestonePopController.frame(on: screen)
+        XCTAssertEqual(frame.size, WordMilestonePopView.size)
+        let card = frame.insetBy(dx: WordMilestonePopView.margin, dy: WordMilestonePopView.margin)
+        XCTAssertTrue(screen.visibleFrame.contains(card), "\(card) in \(screen.visibleFrame)")
+    }
+
+    func testTheCardDrawsInBothAppearances() throws {
+        let folder = ProcessInfo.processInfo.environment["MOUTHKEYS_RENDER_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        // Room for the brackets around the card.
+        let room: CGFloat = 12
+        func render(at time: TimeInterval, line: Int, appearance: NSAppearance.Name) throws -> NSBitmapImageRep {
+            let card = WordMilestonePopCard(threshold: line, frame: Pop.frame(at: time, threshold: line))
+                .padding(room)
+                .datasheetPalette()
+            return try DatasheetRenderStage.render(card, appearance: appearance)
+        }
+        let stills: [(String, TimeInterval, Int)] = [
+            ("typing", 0.4, self.line),
+            ("run", 1.2, self.line),
+            ("gold", Pop.runEndsAt + 0.05, self.line),
+            ("laugh", Pop.runEndsAt + 0.3, self.line),
+            ("gold-10m", Pop.runEndsAt + 0.05, 10_000_000),
+            ("ink-run-2m", 1.2, 2_000_000),
+            ("ink-done-2m", Pop.runEndsAt + 0.05, 2_000_000),
+            ("ink-done-1k", Pop.runEndsAt + 0.05, 1_000),
+        ]
+        for appearance in [NSAppearance.Name.darkAqua, .aqua] {
+            let theme = appearance == .darkAqua ? "dark" : "light"
+            for (name, time, line) in stills {
+                let rep = try render(at: time, line: line, appearance: appearance)
+                XCTAssertEqual(rep.size.width, WordMilestonePopCard.width + 2 * room + 2 * DatasheetRenderStage.backdropMargin, "\(theme) \(name)")
+                XCTAssertEqual(rep.size.height, WordMilestonePopCard.height + 2 * room + 2 * DatasheetRenderStage.backdropMargin, "\(theme) \(name)")
+                if let folder {
+                    try DatasheetRenderStage.write(rep, to: folder.appendingPathComponent("pop-\(theme)-\(name).png"))
+                }
+            }
+        }
+        guard let folder else { return }
+        let films: [(String, Int, NSAppearance.Name)] = [
+            ("dark", self.line, .darkAqua), ("light", self.line, .aqua), ("dark-2m", 2_000_000, .darkAqua),
+        ]
+        for (name, line, appearance) in films {
+            let frames = Int((Pop.duration(reducedMotion: false) * 30).rounded(.up)) + 1
+            for index in 0..<frames {
+                let rep = try render(at: Double(index) / 30, line: line, appearance: appearance)
+                try DatasheetRenderStage.write(rep, to: folder.appendingPathComponent(String(format: "film-%@/%03d.png", name, index)))
+            }
+        }
+    }
+}
+
 /// History at Atin's real scale (17k dictations, about 10 MB, 2026-10-09): what a history change
 /// costs the main thread while the Stats or History page is hosted. Every dictation adds its entry
 /// before the paste, so this time sits on the dictation path. The hosts live in windows that are

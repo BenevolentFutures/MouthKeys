@@ -585,6 +585,10 @@ final class TypingService {
         )
         Task { @MainActor in
             TypingService.dictationOutcomeHandler(outcome)
+            // The text is with the app now: a word milestone this dictation crossed may show.
+            if result.wasDispatched {
+                WordMilestoneCelebration.shared.dictationDelivered()
+            }
         }
     }
 
