@@ -7853,6 +7853,26 @@ final class WordMilestoneTests: XCTestCase {
         XCTAssertEqual(UserDefaults.standard.object(forKey: "WordMilestoneLifetimeWords") as? Int, before)
     }
 
+    func testADeliveredDictationFiresThePendingCelebrationOnce() {
+        let celebration = WordMilestoneCelebration.shared
+        let savedPresenter = celebration.presenter
+        defer { celebration.presenter = savedPresenter }
+        var shown: [(threshold: Int, source: WordMilestoneCelebration.Source)] = []
+        celebration.presenter = { shown.append(($0, $1)) }
+
+        // The test host's shared counter (in memory): cross its next line.
+        let store = WordMilestoneStore.shared
+        let line = WordMilestones.next(after: store.lifetimeWords)
+        XCTAssertEqual(store.recordDictation(words: line - store.lifetimeWords, at: self.base), line)
+        XCTAssertTrue(shown.isEmpty, "Nothing shows before the text is delivered")
+
+        celebration.dictationDelivered()
+        celebration.dictationDelivered()
+        XCTAssertEqual(shown.map(\.threshold), [line], "Once, for the dictation that crossed the line")
+        XCTAssertEqual(shown.first?.source, .dictation)
+        XCTAssertFalse(WordMilestonePopController.shared.isVisible, "The test host never shows the pop")
+    }
+
     func testCorruptStoredDataReadsAsEmpty() {
         self.defaults.set(Data("not json".utf8), forKey: "WordMilestoneRecords")
         self.defaults.set("many", forKey: "WordMilestoneLifetimeWords")

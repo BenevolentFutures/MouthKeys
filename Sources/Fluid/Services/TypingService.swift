@@ -567,9 +567,6 @@ final class TypingService {
     /// Only deliveries that carry a stop-path trace (dictations) report one. Tests replace it.
     static var dictationOutcomeHandler: (DictationDeliveryOutcome) -> Void = { outcome in
         BottomOverlayWindowController.shared.dictationDeliveryFinished(outcome)
-        if outcome.result.wasDispatched {
-            WordMilestoneCelebration.shared.dictationDelivered()
-        }
     }
 
     /// Reports `result` for the dictation traced by `stopTrace`, on the main actor.
@@ -588,6 +585,10 @@ final class TypingService {
         )
         Task { @MainActor in
             TypingService.dictationOutcomeHandler(outcome)
+            // The text is with the app now: a word milestone this dictation crossed may show.
+            if result.wasDispatched {
+                WordMilestoneCelebration.shared.dictationDelivered()
+            }
         }
     }
 

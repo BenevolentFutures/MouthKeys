@@ -24,13 +24,12 @@ final class WordMilestoneCelebration {
     }
 
     /// Shows the pop for `threshold` now (the debug trigger and the Stats replay). It changes
-    /// nothing in the store. The app-hosted tests never show it.
+    /// nothing in the store. In the app-hosted tests the pop's panel shows nothing.
     func celebrate(threshold: Int, source: Source) {
         DebugLogger.shared.info(
             "WORD_MILESTONE celebrate threshold=\(threshold) source=\(source.rawValue)",
             source: "WordMilestones"
         )
-        guard !TestHostQuietMode.isActive else { return }
         self.presenter(threshold, source)
     }
 }
