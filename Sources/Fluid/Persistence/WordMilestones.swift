@@ -67,7 +67,7 @@ nonisolated enum WordMilestones {
 /// A line the lifetime count has crossed.
 nonisolated struct WordMilestoneRecord: Codable, Equatable, Sendable, Identifiable {
     enum Source: String, Codable, Sendable {
-        /// Crossed by a dictation, and celebrated.
+        /// Crossed by a dictation.
         case dictation
         /// Found in the history at launch or after a restore, and never celebrated.
         case history
@@ -122,8 +122,8 @@ final class WordMilestoneStore: ObservableObject {
     /// A reconcile with the history shows at once.
     @Published private(set) var ledger: Ledger
 
-    /// The line to celebrate once the dictation that crossed it has been delivered. Survives a
-    /// relaunch.
+    /// The line to celebrate once the dictation that crossed it has been delivered. It stays
+    /// until its pop has played (`clearPendingCelebration`), and survives a relaunch.
     private(set) var pendingCelebration: Int?
 
     init(defaults: UserDefaults? = .standard, settleDelay: TimeInterval = 1) {
@@ -153,13 +153,17 @@ final class WordMilestoneStore: ObservableObject {
         let old = self.lifetimeWords
         let (sum, overflow) = old.addingReportingOverflow(words)
         let new = overflow ? Int.max : sum
+        let lines = WordMilestones.crossed(from: old, to: new).filter { !self.hasRecord(for: $0) }
+        // The lines before the count: a recorded line vouches for the count when the app next
+        // starts, never the other way round.
+        if !lines.isEmpty {
+            self.insert(lines.map { WordMilestoneRecord(threshold: $0, reachedAt: date, source: .dictation) })
+        }
         self.lifetimeWords = new
         self.defaults?.set(new, forKey: Keys.lifetimeWords)
         self.scheduleLedger()
 
-        let lines = WordMilestones.crossed(from: old, to: new).filter { !self.hasRecord(for: $0) }
         guard let highest = lines.last else { return nil }
-        self.insert(lines.map { WordMilestoneRecord(threshold: $0, reachedAt: date, source: .dictation) })
         self.pendingCelebration = highest
         self.defaults?.set(highest, forKey: Keys.pendingCelebration)
         for line in lines {
@@ -180,38 +184,41 @@ final class WordMilestoneStore: ObservableObject {
     /// Raises the lifetime count to the history's word total when the history holds more, and
     /// records the lines that passes, silently: each line's date is that of the history entry
     /// that crossed it, and nothing is celebrated. This seeds a fresh install from its history.
+    /// It also puts back any line the count has reached that the stored ledger lost (damaged
+    /// records beside a good count), dated from the history where the history reaches it.
     /// Never lowers anything, so a smaller or emptied history changes nothing.
     func reconcile(withHistory entries: [TranscriptionHistoryEntry]) {
         var total = 0
         for entry in entries {
             total += entry.wordCount
         }
-        guard total > self.lifetimeWords else { return }
-
         let old = self.lifetimeWords
-        self.lifetimeWords = total
-        self.defaults?.set(total, forKey: Keys.lifetimeWords)
+        let lines = WordMilestones.crossed(from: 0, to: max(old, total)).filter { !self.hasRecord(for: $0) }
+        guard total > old || !lines.isEmpty else { return }
 
-        let lines = WordMilestones.crossed(from: old, to: total).filter { !self.hasRecord(for: $0) }
         if !lines.isEmpty {
             let dates = Self.crossingDates(of: lines, in: entries)
             self.insert(lines.map {
                 WordMilestoneRecord(threshold: $0, reachedAt: dates[$0] ?? Date(), source: .history)
             })
         }
+        if total > old {
+            self.lifetimeWords = total
+            self.defaults?.set(total, forKey: Keys.lifetimeWords)
+        }
         self.publishLedger()
         DebugLogger.shared.info(
-            "WORD_MILESTONE reconciled lifetime=\(total) added=\(lines.count)",
+            "WORD_MILESTONE reconciled lifetime=\(self.lifetimeWords) added=\(lines.count)",
             source: "WordMilestones"
         )
     }
 
-    /// The pending celebration, which it clears (also on disk). Nil when there is none.
-    func takePendingCelebration() -> Int? {
-        guard let pending = self.pendingCelebration else { return nil }
+    /// The pop for `threshold` has played: it is no longer pending (also on disk). A higher line
+    /// that became pending meanwhile stays.
+    func clearPendingCelebration(_ threshold: Int) {
+        guard self.pendingCelebration == threshold else { return }
         self.pendingCelebration = nil
         self.defaults?.removeObject(forKey: Keys.pendingCelebration)
-        return pending
     }
 
     // MARK: - Private

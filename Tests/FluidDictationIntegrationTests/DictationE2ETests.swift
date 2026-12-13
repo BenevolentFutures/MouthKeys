@@ -7767,7 +7767,6 @@ final class WordMilestoneTests: XCTestCase {
         XCTAssertEqual(store.records[0].reachedAt, seeded[1].timestamp, "1,000 was crossed by the second entry, oldest first")
         XCTAssertEqual(store.records[1].reachedAt, seeded[2].timestamp)
         XCTAssertNil(store.pendingCelebration)
-        XCTAssertNil(store.takePendingCelebration())
     }
 
     func testTheSeedWalkDoesNotAssumeTheHistoryOrder() {
@@ -7828,13 +7827,31 @@ final class WordMilestoneTests: XCTestCase {
         XCTAssertEqual(WordMilestoneStore(defaults: self.defaults).pendingCelebration, 10_000)
     }
 
-    func testTakingThePendingCelebrationClearsItOnDisk() {
+    func testAPlayedCelebrationIsClearedOnDiskAndAHigherPendingLineStays() {
         let store = WordMilestoneStore(defaults: self.defaults)
         store.recordDictation(words: 1_000, at: self.base)
-        XCTAssertEqual(store.takePendingCelebration(), 1_000)
-        XCTAssertNil(store.takePendingCelebration())
+        store.clearPendingCelebration(10_000)
+        XCTAssertEqual(store.pendingCelebration, 1_000, "Only the line that played is cleared")
+        store.clearPendingCelebration(1_000)
         XCTAssertNil(store.pendingCelebration)
         XCTAssertNil(WordMilestoneStore(defaults: self.defaults).pendingCelebration)
+    }
+
+    func testALineTheStoredLedgerLostIsPutBack() {
+        // Damaged records beside a good count: the lines the count has reached come back, dated
+        // from the history where it reaches them.
+        self.defaults.set(1_500_000, forKey: "WordMilestoneLifetimeWords")
+        self.defaults.set(Data("not json".utf8), forKey: "WordMilestoneRecords")
+        let store = WordMilestoneStore(defaults: self.defaults)
+        XCTAssertTrue(store.records.isEmpty)
+        let history = [self.entry(words: 300, daysAgo: 1), self.entry(words: 900, daysAgo: 3)]
+        store.reconcile(withHistory: history)
+        XCTAssertEqual(store.lifetimeWords, 1_500_000, "The count is not lowered to the history's")
+        XCTAssertEqual(store.records.map(\.threshold), [1_000, 10_000, 100_000, 1_000_000])
+        XCTAssertEqual(store.records[0].reachedAt, history[0].timestamp, "1,000 was crossed by the newer entry")
+        XCTAssertEqual(Set(store.records.map(\.source)), [.history])
+        XCTAssertNil(store.pendingCelebration)
+        XCTAssertEqual(store.ledger.records.count, 4)
     }
 
     func testTheLedgerFollowsADictationOnlyOnceItHasSettled() async throws {
@@ -7866,12 +7883,16 @@ final class WordMilestoneTests: XCTestCase {
         XCTAssertEqual(UserDefaults.standard.object(forKey: "WordMilestoneLifetimeWords") as? Int, before)
     }
 
-    func testADeliveredDictationFiresThePendingCelebrationOnce() {
+    func testACelebrationStaysPendingUntilItsPopHasPlayed() {
         let celebration = WordMilestoneCelebration.shared
         let savedPresenter = celebration.presenter
         defer { celebration.presenter = savedPresenter }
         var shown: [(threshold: Int, source: WordMilestoneCelebration.Source)] = []
-        celebration.presenter = { shown.append(($0, $1)) }
+        var finish: [(Bool) -> Void] = []
+        celebration.presenter = { threshold, source, finished in
+            shown.append((threshold, source))
+            finish.append(finished)
+        }
 
         // The test host's shared counter (in memory): cross its next line.
         let store = WordMilestoneStore.shared
@@ -7881,9 +7902,21 @@ final class WordMilestoneTests: XCTestCase {
 
         celebration.dictationDelivered()
         celebration.dictationDelivered()
-        XCTAssertEqual(shown.map(\.threshold), [line], "Once, for the dictation that crossed the line")
+        XCTAssertEqual(shown.map(\.threshold), [line], "A second delivery does not restart a pop on its way")
         XCTAssertEqual(shown.first?.source, .dictation)
-        XCTAssertFalse(WordMilestonePopController.shared.isVisible, "The test host never shows the pop")
+        XCTAssertEqual(store.pendingCelebration, line, "Still pending while the pop plays")
+
+        // A recovery card took its place (or it could not show): the celebration is kept.
+        finish[0](false)
+        XCTAssertEqual(store.pendingCelebration, line)
+        celebration.dictationDelivered()
+        XCTAssertEqual(shown.map(\.threshold), [line, line], "It comes back with the next delivered dictation")
+
+        finish[1](true)
+        XCTAssertNil(store.pendingCelebration, "Played: used up")
+        celebration.dictationDelivered()
+        XCTAssertEqual(shown.count, 2)
+        XCTAssertFalse(WordMilestonePopController.shared.isShowing, "The test host never shows the pop")
     }
 
     func testCorruptStoredDataReadsAsEmpty() {
@@ -7914,7 +7947,6 @@ final class WordMilestonePopTests: XCTestCase {
         XCTAssertEqual(start.jaw, 0)
         XCTAssertFalse(start.placardIsGold)
         XCTAssertFalse(start.showsBrackets)
-        XCTAssertEqual(start.opacity, 1)
 
         XCTAssertEqual(Pop.frame(at: 0.3, threshold: self.line).typed, 10, "Prose types a letter every 28 ms")
         XCTAssertEqual(Pop.frame(at: 0.3, threshold: self.line).gilding, .brand, "No gold before the number")
@@ -7953,9 +7985,30 @@ final class WordMilestonePopTests: XCTestCase {
         }
         XCTAssertLessThanOrEqual(changes, 8, "The jaw moves a handful of times in the whole pop")
 
-        XCTAssertEqual(Pop.frame(at: Pop.fadeAt - 0.01, threshold: self.line).opacity, 1)
-        XCTAssertEqual(Pop.frame(at: Pop.fadeAt + 0.06, threshold: self.line).opacity, 0.5, accuracy: 0.01, "A 120 ms linear fade")
-        XCTAssertEqual(Pop.frame(at: Pop.duration(reducedMotion: false) + 0.01, threshold: self.line).opacity, 0)
+        XCTAssertEqual(Pop.duration(reducedMotion: false), Pop.fadeAt + DatasheetTheme.Motion.dismiss, accuracy: 0.0001, "A 120 ms fade ends it")
+        XCTAssertLessThan(Pop.duration(reducedMotion: false), 4, "Short")
+    }
+
+    /// The panel redraws the card only at `changeTimes`: drawing at those moments must show every
+    /// picture the pop goes through, in order, and nothing else.
+    func testTheCardIsRedrawnOnlyWhenSomethingChanges() {
+        for line in [1_000, self.line, 2_000_000, 10_000_000] {
+            func distinct(_ frames: [WordMilestonePopFrame]) -> [WordMilestonePopFrame] {
+                frames.reduce(into: []) { kept, frame in
+                    if kept.last != frame { kept.append(frame) }
+                }
+            }
+            let times = Pop.changeTimes(threshold: line)
+            XCTAssertEqual(times.first, 0, "\(line)")
+            XCTAssertEqual(times, times.sorted(), "\(line)")
+            XCTAssertLessThan(try XCTUnwrap(times.last), Pop.fadeAt, "\(line): nothing changes during the hold before the fade")
+            XCTAssertLessThan(times.count, 70, "\(line): a few dozen redraws, not a frame clock")
+            let stepped = distinct(times.map { Pop.frame(at: $0 + Pop.stepSlack, threshold: line) })
+            // Every half millisecond between whole ones, so no sample sits on a step's own moment.
+            let fine = distinct((0..<Int(Pop.fadeAt * 1000)).map { Pop.frame(at: (Double($0) + 0.5) / 1000, threshold: line) })
+            XCTAssertEqual(stepped, fine, "\(line)")
+        }
+        XCTAssertEqual(Pop.changeTimes(threshold: self.line, reducedMotion: true), [0])
     }
 
     func testALineThatIsNotGoldGetsOneTravellingToothAndAnInkPlacard() {
@@ -7994,11 +8047,12 @@ final class WordMilestonePopTests: XCTestCase {
         XCTAssertEqual(frame.gilding, .run(14))
         XCTAssertTrue(frame.placardIsGold)
         XCTAssertEqual(frame.jaw, 0)
-        XCTAssertEqual(frame.opacity, 1)
-        XCTAssertEqual(Pop.frame(at: Pop.duration(reducedMotion: true) + 0.01, threshold: self.line, reducedMotion: true).opacity, 0)
+        XCTAssertTrue(frame.showsBrackets)
+        XCTAssertEqual(Pop.duration(reducedMotion: true), Pop.reducedHold)
     }
 
     func testThePopSitsAboveThePillAndInsideTheScreen() throws {
+        try XCTSkipIf(NSScreen.screens.isEmpty, "No screen on this host")
         let screen = try XCTUnwrap(NSScreen.screens.first)
         let frame = WordMilestonePopController.frame(on: screen)
         XCTAssertEqual(frame.size, WordMilestonePopView.size)
