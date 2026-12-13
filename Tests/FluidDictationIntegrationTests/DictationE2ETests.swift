@@ -7926,23 +7926,23 @@ final class WordMilestonePopTests: XCTestCase {
         XCTAssertEqual(Pop.sentence(self.line), "You have now spoken 1,000,000 words")
         XCTAssertEqual(Pop.frame(at: Pop.typedAt(self.line) + 0.01, threshold: self.line).typed, Pop.sentence(self.line).count)
         XCTAssertLessThan(Pop.typedAt(self.line), 1.3, "The sentence explains the pop within about a second")
-        XCTAssertLessThan(Pop.typedAt(10_000_000), Pop.fullGoldAt, "The words are complete before full gold")
+        XCTAssertLessThan(Pop.typedAt(10_000_000), Pop.runEndsAt, "The words are complete before full gold")
     }
 
     func testTheGoldRunsOneToothAtATimeThenTheJawLaughsSlowly() {
         XCTAssertEqual(Pop.frame(at: Pop.numberAt + 0.5, threshold: self.line).gilding, .run(7), "80 ms a tooth")
-        XCTAssertEqual(Pop.frame(at: Pop.fullGoldAt - 0.01, threshold: self.line).gilding, .run(14))
-        XCTAssertFalse(Pop.frame(at: Pop.fullGoldAt - 0.01, threshold: self.line).placardIsGold)
-        XCTAssertEqual(Pop.frame(at: Pop.fullGoldAt - 0.01, threshold: self.line).jaw, DatasheetGrinGeometry.maxJaw, "Open by the end of the run")
+        XCTAssertEqual(Pop.frame(at: Pop.runEndsAt - 0.01, threshold: self.line).gilding, .run(14))
+        XCTAssertFalse(Pop.frame(at: Pop.runEndsAt - 0.01, threshold: self.line).placardIsGold)
+        XCTAssertEqual(Pop.frame(at: Pop.runEndsAt - 0.01, threshold: self.line).jaw, DatasheetGrinGeometry.maxJaw, "Open by the end of the run")
 
-        let full = Pop.frame(at: Pop.fullGoldAt + 0.01, threshold: self.line)
+        let full = Pop.frame(at: Pop.runEndsAt + 0.01, threshold: self.line)
         XCTAssertEqual(full.gilding, .run(14))
         XCTAssertTrue(full.placardIsGold)
         XCTAssertTrue(full.showsBrackets)
         XCTAssertEqual(full.jaw, 0, "The bite")
 
         // Two laughs, a quarter second open and a quarter closed: nothing chatters.
-        let jaws = [0.3, 0.55, 0.8, 1.1, 1.6].map { Pop.frame(at: Pop.fullGoldAt + $0, threshold: self.line).jaw }
+        let jaws = [0.3, 0.55, 0.8, 1.1, 1.6].map { Pop.frame(at: Pop.runEndsAt + $0, threshold: self.line).jaw }
         XCTAssertEqual(jaws, [3, 0, 3, 0, 0])
         var changes = 0
         var previous = Pop.frame(at: 0, threshold: self.line).jaw
@@ -7962,17 +7962,17 @@ final class WordMilestonePopTests: XCTestCase {
         for line in [1_000, 100_000, 2_000_000, 11_000_000] {
             XCTAssertEqual(Pop.frame(at: Pop.numberAt + 0.01, threshold: line).gilding, .travelling(0), "\(line)")
             XCTAssertEqual(Pop.frame(at: Pop.numberAt + 0.5, threshold: line).gilding, .travelling(6), "\(line)")
-            let done = Pop.frame(at: Pop.fullGoldAt + 0.01, threshold: line)
+            let done = Pop.frame(at: Pop.runEndsAt + 0.01, threshold: line)
             XCTAssertEqual(done.gilding, .brand, "\(line): nothing stays gold but the mark's own tooth")
             XCTAssertFalse(done.placardIsGold, "\(line)")
             XCTAssertTrue(done.showsBrackets, "\(line)")
             XCTAssertEqual(done.jaw, 0, "\(line): the bite")
-            XCTAssertEqual(Pop.frame(at: Pop.fullGoldAt + 0.3, threshold: line).jaw, 3, "\(line): it still laughs")
+            XCTAssertEqual(Pop.frame(at: Pop.runEndsAt + 0.3, threshold: line).jaw, 3, "\(line): it still laughs")
             let still = Pop.frame(at: 0.1, threshold: line, reducedMotion: true)
             XCTAssertEqual(still.gilding, .brand, "\(line)")
             XCTAssertFalse(still.placardIsGold, "\(line)")
         }
-        XCTAssertTrue(Pop.frame(at: Pop.fullGoldAt + 0.01, threshold: 10_000_000).placardIsGold)
+        XCTAssertTrue(Pop.frame(at: Pop.runEndsAt + 0.01, threshold: 10_000_000).placardIsGold)
         let travelling = DatasheetGrinGilding.travelling(8)
         XCTAssertEqual((0..<7).map { travelling.isGold(upper: false, index: $0, teeth: 7) }, [false, false, false, false, false, true, false])
         XCTAssertFalse((0..<7).contains { travelling.isGold(upper: true, index: $0, teeth: 7) })
@@ -8019,12 +8019,12 @@ final class WordMilestonePopTests: XCTestCase {
         let stills: [(String, TimeInterval, Int)] = [
             ("typing", 0.4, self.line),
             ("run", 1.2, self.line),
-            ("gold", Pop.fullGoldAt + 0.05, self.line),
-            ("laugh", Pop.fullGoldAt + 0.3, self.line),
-            ("gold-10m", Pop.fullGoldAt + 0.05, 10_000_000),
+            ("gold", Pop.runEndsAt + 0.05, self.line),
+            ("laugh", Pop.runEndsAt + 0.3, self.line),
+            ("gold-10m", Pop.runEndsAt + 0.05, 10_000_000),
             ("ink-run-2m", 1.2, 2_000_000),
-            ("ink-done-2m", Pop.fullGoldAt + 0.05, 2_000_000),
-            ("ink-done-1k", Pop.fullGoldAt + 0.05, 1_000),
+            ("ink-done-2m", Pop.runEndsAt + 0.05, 2_000_000),
+            ("ink-done-1k", Pop.runEndsAt + 0.05, 1_000),
         ]
         for appearance in [NSAppearance.Name.darkAqua, .aqua] {
             let theme = appearance == .darkAqua ? "dark" : "light"

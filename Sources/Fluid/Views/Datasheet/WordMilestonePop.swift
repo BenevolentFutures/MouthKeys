@@ -42,8 +42,8 @@ enum WordMilestoneChoreography {
     static let teeth = 7
     /// After the bite the jaw laughs twice: open and closed, a quarter second each.
     static let laughStep: TimeInterval = 0.25
-    /// From full gold to the start of the fade.
-    static let goldHold: TimeInterval = 1.75
+    /// From the end of the run to the start of the fade.
+    static let endHold: TimeInterval = 1.75
     /// Reduced motion: the finished card, held this long, then a cut.
     static let reducedHold: TimeInterval = 2.5
 
@@ -66,12 +66,12 @@ enum WordMilestoneChoreography {
     }
 
     /// The run reaches its last tooth: on a gold line the whole grin is gold from here.
-    static var fullGoldAt: TimeInterval {
+    static var runEndsAt: TimeInterval {
         self.numberAt + Double(2 * self.teeth) * self.toothStep
     }
 
     static var fadeAt: TimeInterval {
-        self.fullGoldAt + self.goldHold
+        self.runEndsAt + self.endHold
     }
 
     /// How long the pop is on screen, its fade included.
@@ -94,14 +94,14 @@ enum WordMilestoneChoreography {
         }
 
         let t = max(0, time)
-        let isFullGold = t >= self.fullGoldAt
+        let runEnded = t >= self.runEndsAt
         // The run's step: 0 for the first tooth, 13 for the last.
         let runStep = t < self.numberAt ? -1 : min(2 * self.teeth - 1, Int((t - self.numberAt) / self.toothStep))
 
         let jaw: CGFloat
-        if isFullGold {
+        if runEnded {
             // The bite, then two slow laughs.
-            let beat = Int((t - self.fullGoldAt) / self.laughStep)
+            let beat = Int((t - self.runEndsAt) / self.laughStep)
             jaw = beat == 1 || beat == 3 ? DatasheetGrinGeometry.maxJaw : 0
         } else if runStep >= 0 {
             // The jaw opens a step for every two teeth of the upper row, and stays open.
@@ -117,7 +117,7 @@ enum WordMilestoneChoreography {
             gilding = .run(runStep + 1)
         } else {
             // One tooth travels the run; at its end only the mark's own gold tooth is left.
-            gilding = isFullGold ? .brand : .travelling(runStep)
+            gilding = runEnded ? .brand : .travelling(runStep)
         }
 
         let fade = (t - self.fadeAt) / DatasheetTheme.Motion.dismiss
@@ -125,8 +125,8 @@ enum WordMilestoneChoreography {
             typed: self.typedCount(at: t, threshold: threshold),
             gilding: gilding,
             jaw: jaw,
-            placardIsGold: isFullGold && isGoldLine,
-            showsBrackets: isFullGold,
+            placardIsGold: runEnded && isGoldLine,
+            showsBrackets: runEnded,
             opacity: min(1, max(0, 1 - fade))
         )
     }
