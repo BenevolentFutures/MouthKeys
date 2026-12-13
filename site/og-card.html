@@ -1,0 +1,32 @@
+<!doctype html>
+<!-- The link-preview card, site/og.png (1200x630). Not deployed; re-render after a headline change:
+     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
+       --window-size=1200,630 --screenshot=site/og.png "file://$PWD/site/og-card.html" -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+:root { --font: -apple-system, "SF Pro Display", system-ui, sans-serif; --mono: "SF Mono", ui-monospace, Menlo, monospace; --ink: #111214; --accent: #FF4F1F; --surface: #FFFFFF; --rule-soft: #D3D4D8; }
+html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; background: #fff; color: var(--ink); -webkit-font-smoothing: antialiased; }
+.card { position: absolute; inset: 24px; border: 1.5px solid var(--ink); display: flex; flex-direction: column; }
+.strip { height: 48px; display: flex; align-items: center; justify-content: space-between; padding: 0 28px; box-shadow: inset 0 -1px 0 var(--ink);
+  font: 500 14px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+.body { flex: 1; display: flex; align-items: center; gap: 64px; padding: 0 72px; }
+.mark { flex: none; display: flex; flex-direction: column; align-items: center; gap: 24px; }
+.mark svg { width: 300px; height: auto; display: block; }
+.mark b { font: 700 40px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+h1 { margin: 0; font: 700 64px/68px var(--font); letter-spacing: -.02em; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="strip"><span><b>MouthKeys</b> / free and open source</span><span>mouthkeys.com</span></div>
+  <div class="body">
+    <div class="mark"><span id="m"></span><b>MouthKeys</b></div>
+    <h1>Wicked fast, ultra&#8209;private voice to text for&nbsp;macOS.</h1>
+  </div>
+</div>
+<script src="grin.js"></script>
+<script>document.getElementById("m").innerHTML = grinSVG({ px: 300 });</script>
+</body>
+</html>

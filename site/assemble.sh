@@ -12,7 +12,7 @@ case "$root/" in "$abs"/*) echo "assemble.sh: refusing to wipe $abs (it holds th
 case "$abs/" in "$root/site/"*|"$root/docs/"*|"$root/Sources/"*) echo "assemble.sh: refusing to wipe $abs (inside the sources)" >&2; exit 1;; esac
 rm -rf "$abs"
 mkdir -p "$abs/images"
-cp "$root"/site/index.html "$root"/site/grin.js "$root"/site/favicon.svg "$root"/site/CNAME "$abs"/
+cp "$root"/site/index.html "$root"/site/grin.js "$root"/site/favicon.svg "$root"/site/CNAME "$root"/site/og.png "$abs"/
 cp "$root"/docs/images/overlay.png "$root"/docs/images/history.png "$abs/images/"
 cp "$root"/Sources/Fluid/Assets.xcassets/AppIcon.appiconset/icon-128@2x.png "$abs/apple-touch-icon.png"
 touch "$abs/.nojekyll"
