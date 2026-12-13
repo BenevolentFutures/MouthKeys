@@ -31,6 +31,13 @@ struct StatsView: View {
         return formatter
     }()
 
+    private static let wordLineDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "MMM d, yyyy"
+        return formatter
+    }()
+
     private static let numberFormatter: NumberFormatter = {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
@@ -54,6 +61,8 @@ struct StatsView: View {
                 self.kpiGrid.padding(.top, 34)
                 self.activitySection.padding(.top, 34)
                 self.milestonesSection.padding(.top, 34)
+                // Its own observer: the lifetime count never re-renders the page.
+                WordLinesLedger { ledger in self.wordLinesSection(ledger) }.padding(.top, 34)
 
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .top, spacing: Self.lowerTableColumnSpacing) {
@@ -580,6 +589,38 @@ struct StatsView: View {
         .overlay(alignment: .bottom) { Rectangle().fill(self.palette.ruleSoft).frame(height: 1) }
     }
 
+    // MARK: - Word lines
+
+    /// The lifetime lines crossed, each with the day it was reached (press one to replay its
+    /// celebration), and the next line with the words still to go. Read from the lifetime counter,
+    /// which clearing the history never lowers.
+    private func wordLinesSection(_ ledger: WordMilestoneStore.Ledger) -> some View {
+        let lifetime = ledger.lifetimeWords
+        let next = WordMilestones.next(after: lifetime)
+        return VStack(spacing: 8) {
+            self.sectionHeading("WORD LINES", trailing: "LIFETIME · \(self.formatNumber(lifetime))")
+
+            VStack(spacing: 0) {
+                ForEach(ledger.records) { record in
+                    WordLineRow(
+                        title: "\(WordMilestones.label(record.threshold)) WORDS",
+                        value: Self.wordLineDateFormatter.string(from: record.reachedAt).uppercased()
+                    ) {
+                        WordMilestoneCelebration.shared.celebrate(threshold: record.threshold, source: .replay)
+                    }
+                    .accessibilityLabel("Replay the \(WordMilestones.label(record.threshold)) words celebration")
+                }
+                self.insightRow(
+                    title: "\(WordMilestones.label(next)) WORDS",
+                    value: "\(self.formatNumber(next - lifetime)) TO GO",
+                    fallback: "",
+                    valueColor: self.palette.text2
+                )
+            }
+            .overlay { Rectangle().strokeBorder(self.palette.rule, lineWidth: 1) }
+        }
+    }
+
     // MARK: - Insights and records
 
     private var insightsSection: some View {
@@ -609,7 +650,7 @@ struct StatsView: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
-    private func insightRow(title: String, value: String, fallback: String) -> some View {
+    private func insightRow(title: String, value: String, fallback: String, valueColor: Color? = nil) -> some View {
         let resolvedValue = value.isEmpty ? fallback : value
         let titleLabel = Text(title)
             .font(DatasheetTheme.Typography.tableLabel.font)
@@ -618,7 +659,7 @@ struct StatsView: View {
             .foregroundStyle(self.palette.text2)
         let valueLabel = Text(resolvedValue)
             .font(.system(size: 12, weight: .medium, design: .monospaced))
-            .foregroundStyle(self.palette.text)
+            .foregroundStyle(valueColor ?? self.palette.text)
 
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
@@ -753,6 +794,51 @@ struct StatsView: View {
             return "N/A"
         }
         return "\(formatter.string(from: startDate))-\(formatter.string(from: endDate))"
+    }
+}
+
+/// Observes the lifetime word counter for the one section that shows it.
+private struct WordLinesLedger<Content: View>: View {
+    @ObservedObject private var milestones = WordMilestoneStore.shared
+    @ViewBuilder let content: (WordMilestoneStore.Ledger) -> Content
+
+    var body: some View {
+        self.content(self.milestones.ledger)
+    }
+}
+
+/// A crossed line in the Word Lines table: an insight row that is a button. Like the app's other
+/// table rows it inverts under the pointer; pressing it replays the line's celebration.
+private struct WordLineRow: View {
+    let title: String
+    let value: String
+    let action: () -> Void
+
+    @Environment(\.datasheetPalette) private var palette
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: self.action) {
+            HStack(spacing: 12) {
+                Text(self.title)
+                    .font(DatasheetTheme.Typography.tableLabel.font)
+                    .tracking(DatasheetTheme.Typography.tableLabel.tracking)
+                    .foregroundStyle(self.isHovered ? self.palette.invForeground2 : self.palette.text2)
+                Spacer(minLength: 4)
+                Text(self.value)
+                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                    .foregroundStyle(self.isHovered ? self.palette.invForeground : self.palette.text)
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 36)
+            .background(self.isHovered ? self.palette.invBackground : self.palette.surface)
+            .overlay(alignment: .bottom) { Rectangle().fill(self.palette.ruleSoft).frame(height: 1) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { self.isHovered = $0 }
     }
 }
 

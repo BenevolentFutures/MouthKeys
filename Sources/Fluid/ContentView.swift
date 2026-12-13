@@ -2611,6 +2611,9 @@ struct ContentView: View {
         let isFluidFrontmost = stopTarget.map { $0.pid == ProcessInfo.processInfo.processIdentifier }
             ?? (frontmostApp?.bundleIdentifier == Bundle.main.bundleIdentifier)
 
+        // The lifetime word count counts what history counts, with history saving off or not.
+        if shouldPersistOutputs { WordMilestoneStore.shared.recordDictation(text: finalText) }
+
         // Save to transcription history (transcription mode only, if enabled)
         if shouldPersistOutputs, SettingsStore.shared.saveTranscriptionHistory {
             let historyEntryID = UUID()
@@ -3190,6 +3193,7 @@ struct ContentView: View {
             windowTitle: appInfo.windowTitle
         )
 
+        if saveToHistory { WordMilestoneStore.shared.recordDictation(text: finalText) }
         if saveToHistory, SettingsStore.shared.saveTranscriptionHistory {
             TranscriptionHistoryStore.shared.addEntry(
                 rawText: text,
@@ -3301,6 +3305,8 @@ struct ContentView: View {
             bundleID: appInfo.bundleId,
             windowTitle: appInfo.windowTitle
         )
+
+        WordMilestoneStore.shared.recordDictation(text: finalText)
 
         if SettingsStore.shared.saveTranscriptionHistory {
             TranscriptionHistoryStore.shared.addEntry(

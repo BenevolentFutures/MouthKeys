@@ -154,6 +154,12 @@ After the install, check the existing app state without resetting the installed 
 8. In AI Enhancement, verify the fixed 34×34 and 76×34 icon/action buttons retain their declared bounds and still open the same configure/edit/reasoning actions. Flexible text actions keep their padded hit areas.
 9. If a first-run Try MouthKeys flow is visible in the session, compare its zero- and three-word practice states: the detail row does not move the key/status/actions. Check the welcome figure in both themes, and confirm practice text and recovery messages remain readable at the minimum width. This check must use the session's existing onboarding state.
 
+### Word milestones
+
+1. On the first launch of a build that has them, `grep WORD_MILESTONE ~/Library/Logs/MouthKeys/Fluid.log | tail -3` shows one `reconciled lifetime=<your total> added=<lines>` and no `pop shown`: the lines already passed are recorded quietly and nothing celebrates.
+2. In Stats, under Milestones, WORD LINES lists each line crossed with its date and the next line with the words still to go. LIFETIME matches TOTAL WORDS unless history was ever deleted.
+3. Click a crossed row: the pop plays above the pill's place for about 3.5 s. "You have now spoken N words" types in with the number in gold, the grin fills with gold along the top row and back along the bottom, the placard goes gold, the jaw bites and laughs twice. While it plays, click into the app behind it and type: both land there, MouthKeys takes neither. Start a dictation while it plays: the pill shows under it as always.
+
 ## 8. Cleanup, once rollback is no longer needed (optional)
 - Remove the old identity's permission rows: `tccutil reset Accessibility com.FluidApp.app` and `tccutil reset Microphone com.FluidApp.app`.
 - Archive, then remove, the old data: `defaults export com.FluidApp.app ~/Backups/com.FluidApp.app.plist && defaults delete com.FluidApp.app`, then `~/Library/Application Support/FluidVoice` and `~/Library/Logs/Fluid/`.

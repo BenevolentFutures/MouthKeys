@@ -311,6 +311,8 @@ final class DeliveryFailureOverlayController {
     }
 
     private func present(_ rootView: DeliveryFailureCardView, avoidingOverlay: Bool, displayDuration: TimeInterval) {
+        // A card grows where a word-milestone pop would be.
+        WordMilestonePopController.shared.dismiss()
         self.generation &+= 1
         self.dismissTask?.cancel()
         self.isClosing = false

@@ -17,6 +17,26 @@ enum DatasheetGrinStyle: Equatable {
     case outline
 }
 
+/// Which teeth are gold. The mark has one gold tooth; a word milestone runs gold through the rest.
+enum DatasheetGrinGilding: Equatable {
+    /// The gold tooth alone: the mark as it always is.
+    case brand
+    /// The gold run so far: its first `count` teeth are gold and stay gold. The run goes along the
+    /// upper jaw left to right, then around and back along the lower jaw right to left (Atin,
+    /// 2026-12-13).
+    case run(Int)
+
+    /// Whether tooth `index` (from the left) of a jaw of `teeth` is gold, apart from the mark's own.
+    func isGold(upper: Bool, index: Int, teeth: Int) -> Bool {
+        // A tooth's place in the run: 0 ..< teeth along the upper jaw, then back along the lower.
+        let step = upper ? index : 2 * teeth - 1 - index
+        switch self {
+        case .brand: return false
+        case let .run(count): return step < count
+        }
+    }
+}
+
 struct DatasheetGrinLayout: Equatable {
     let viewport: CGRect
     let scale: CGFloat
@@ -121,6 +141,8 @@ struct DatasheetGrin: View {
     /// The lower jaw's displacement in the 64-unit drawing grid, from 0 (closed) to 3 (open).
     var jaw: CGFloat = 0
     var style: DatasheetGrinStyle = .solid
+    /// The gold beyond the mark's one gold tooth (solid style only).
+    var gilding: DatasheetGrinGilding = .brand
 
     @Environment(\.datasheetPalette) private var palette
     @Environment(\.displayScale) private var displayScale
@@ -168,8 +190,10 @@ struct DatasheetGrin: View {
             let lowerRect = Self.map(lower, viewport: layout.viewport, origin: origin, scale: layout.scale)
 
             if self.style == .solid {
-                context.fill(Path(upperRect), with: .color(self.palette.ink))
-                context.fill(Path(lowerRect), with: .color(index == master.gold ? self.palette.accent : self.palette.ink))
+                let upperGold = self.gilding.isGold(upper: true, index: index, teeth: master.teeth)
+                let lowerGold = index == master.gold || self.gilding.isGold(upper: false, index: index, teeth: master.teeth)
+                context.fill(Path(upperRect), with: .color(upperGold ? self.palette.accent : self.palette.ink))
+                context.fill(Path(lowerRect), with: .color(lowerGold ? self.palette.accent : self.palette.ink))
             } else {
                 let upperColor = self.palette.text2
                 let lowerColor = index == master.gold ? self.palette.accent : self.palette.text2

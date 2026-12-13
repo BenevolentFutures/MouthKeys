@@ -424,6 +424,8 @@ final class BottomOverlayMicrophonePickerController: ObservableObject {
             self.createPanelIfNeeded()
             self.attachToParentWindow()
             self.updateFrame()
+            // The card opens where a word-milestone pop would be.
+            WordMilestonePopController.shared.dismiss()
             self.panel?.orderFrontRegardless()
             DebugLogger.shared.info(
                 "MIC_PICKER open devices=\(MicrophonePickerModel.shared.rows.count) " +
