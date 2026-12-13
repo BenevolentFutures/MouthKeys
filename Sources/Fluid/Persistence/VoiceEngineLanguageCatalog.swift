@@ -46,10 +46,10 @@ struct VoiceEngineLanguageRoute: Identifiable, Equatable {
         "\(self.language.id)-\(self.model.rawValue)-\(self.binding.id)"
     }
 
-    /// One route per language carries the pick: the engine setup shows first for it. English
-    /// has both Parakeet TDT routes, and only v2 is marked.
+    /// At most one route per language carries the pick, and setup shows that one first.
+    /// English has both Parakeet TDT routes, and only v2 is marked.
     var badgeText: String? {
-        self.model == SettingsStore.SpeechModel.mouthKeysPick(forLanguageID: self.language.id)
+        self.model == VoiceEngineLanguageCatalog.mouthKeysPick(forLanguageID: self.language.id)
             ? SettingsStore.SpeechModel.mouthKeysPickBadge
             : nil
     }
@@ -102,16 +102,22 @@ enum VoiceEngineLanguageCatalog {
         return Self.systemLanguageAliases[primary] ?? primary
     }
 
-    /// The language a fresh setup starts on: the Mac's first preferred language when an engine
-    /// on this Mac can transcribe it, otherwise English.
-    static func setupLanguageID(
-        preferredLanguages: [String] = Locale.preferredLanguages,
-        availableModels: [SettingsStore.SpeechModel] = SettingsStore.SpeechModel.availableModels
-    ) -> String {
+    /// The language a fresh setup opens on: the Mac's first preferred language when the
+    /// catalog has it, otherwise English. Every catalog language has an engine on every Mac
+    /// (Whisper at the least). A plain lookup, so the default model can ask at launch.
+    static func setupLanguageID(preferredLanguages: [String] = Locale.preferredLanguages) -> String {
         guard let preferred = preferredLanguages.first.map(Self.languageID(forLocaleIdentifier:)),
-              Self.language(id: preferred, availableModels: availableModels) != nil
+              Self.languageDefinitions.contains(where: { $0.id == preferred })
         else { return "en" }
         return preferred
+    }
+
+    /// The one engine MouthKeys recommends for a language on Apple Silicon. Parakeet TDT v2 is
+    /// the model MouthKeys is used with every day; it is English only, so the other languages
+    /// Parakeet transcribes get the multilingual v3. No pick for a language neither covers.
+    static func mouthKeysPick(forLanguageID languageID: String) -> SettingsStore.SpeechModel? {
+        if languageID == "en" { return .parakeetTDTv2 }
+        return Self.parakeetV3LanguageIDs.contains(languageID) ? .parakeetTDT : nil
     }
 
     static func routes(

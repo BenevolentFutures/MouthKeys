@@ -66,7 +66,7 @@ cd MouthKeys
 
 ### first launch.
 
-**permissions.** Microphone, to hear you. Accessibility, to type into other apps. Apple ASR Legacy also asks for Speech Recognition. then pick a speech model. on Apple Silicon, setup starts English speakers on Parakeet TDT v2, the model we dictate with every day (about a 440 MiB download), and every other language on the multilingual v3 (about 460 MiB). it is a great default, and any other engine is one click away, in setup or later in settings.
+**permissions.** Microphone, to hear you. Accessibility, to type into other apps. Apple ASR Legacy also asks for Speech Recognition. then pick a speech model. on Apple Silicon, setup starts English speakers on Parakeet TDT v2, the model we dictate with every day (about a 440 MiB download), and the other languages Parakeet covers on the multilingual v3 (about 460 MiB). v2 is a great default for English, and every other engine is there too, in setup or later in settings.
 
 **coming from 0.1.0.** from 0.1.1 MouthKeys has its own bundle ID. on its first launch it copies your settings, dictionary and history from 0.1.0 once and leaves the old copy untouched. macOS sees a new app, so it asks for Microphone and Accessibility again.
 
