@@ -43,6 +43,23 @@ the average American types about 40 words a minute. with a little practice, it's
 - **an interface that stays quiet.** one visual language, Datasheet Mono: square, flat, monochrome, with orange marking only what is live. nothing on screen moves unless it means something. [#17], [design notes](design/visual-language/DESIGN.md)
 - **hotkey, mic and media fixes.** holds that always end, removed mics that stay removed, media resumed only if we paused it, a hung mic routed around, and a hotkey to reprocess the last dictation. [#2], [`8295536`][8295536], [`68afebc`][68afebc], [`0e2948a`][0e2948a]
 
+## privacy.
+
+| | |
+|---|---|
+| **telemetry** | none. we just don't have any. |
+| **user account** | none. you don't need to create anything. |
+| **your voice** | local. audio and text stay on your Mac. |
+| **updater** | off. the app never phones home to update itself. we think it's perfect, so we only ship an update when we absolutely have to. |
+
+the app goes online only by your choice:
+
+- to download the speech model you pick.
+- for AI cleanup, if you set up a provider. it's under Advanced in the sidebar, and we don't use, test or support it: if you want it, point your coding agent at the code and fix or change it to your heart's content. Ollama and LM Studio stay on your Mac.
+- for **Apple ASR Legacy**, which lets macOS choose where speech is recognized, and that may be Apple's servers. every other engine runs on the Mac.
+
+Feedback opens a draft GitHub issue in your browser. the app posts nothing; you read it and submit it yourself.
+
 ## install.
 
 ### download.
@@ -77,70 +94,26 @@ cd MouthKeys
 
 **coming from FluidVoice.** stock FluidVoice and the earliest builds of this fork share the bundle ID `com.FluidApp.app`. if you have used either on this Mac, MouthKeys copies its settings, dictionary and history once, on first launch, and never changes the original. after that the two apps keep separate data and can run side by side. macOS does not carry permissions over, so you grant them again.
 
-## privacy.
-
-| | |
-|---|---|
-| **telemetry** | none. we just don't have any. |
-| **user account** | none. you don't need to create anything. |
-| **your voice** | local. audio and text stay on your Mac. |
-| **updater** | off. the app never phones home to update itself. we think it's perfect, so we only ship an update when we absolutely have to. |
-
-the app goes online only by your choice:
-
-- to download the speech model you pick.
-- for AI cleanup, if you set up a provider (unsupported, see below). Ollama and LM Studio stay on your Mac.
-- for **Apple ASR Legacy**, which lets macOS choose where speech is recognized, and that may be Apple's servers. every other engine runs on the Mac.
-
-Feedback opens a draft GitHub issue in your browser. the app posts nothing; you read it and submit it yourself.
-
 ## built on FluidVoice.
 
-MouthKeys is a downstream fork of [FluidVoice](https://github.com/altic-dev/FluidVoice), taken on 2026-08-15 at upstream [`d62adc9`][base].
-
-we simplified it, removed all the telemetry and the exotic AI features we never used, and had Claude hill-climb it for ultra-fast performance, exclusively on Apple Silicon Macs. if you want FluidVoice's AI features, FluidVoice is the app for that.
+MouthKeys is a downstream fork of [FluidVoice](https://github.com/altic-dev/FluidVoice), taken on 2026-08-15 at upstream [`d62adc9`][base]. we simplified it, removed all the telemetry and the exotic AI features we never used, and had Claude hill-climb it for ultra-fast performance, exclusively on Apple Silicon Macs. fixes from upstream are ported by hand and recorded in [UPSTREAM.md](UPSTREAM.md). [#3]
 
 **Mac only.** no Windows, no Linux, no phones, because that's not where we work. MouthKeys was built to solve Stage 11's own problem, and we dictate with it all day.
-
-much of *what you get* is ours; some is upstream's later work, ported by hand. [UPSTREAM.md](UPSTREAM.md) credits each commit.
-
-### what's left out.
-
-MouthKeys is narrower on purpose.
-
-- **Fluid Intelligence.** FluidVoice's AI layer and its settings are not included. [#3]
-- **support for AI cleanup.** the provider-based cleanup FluidVoice shipped is still in the app, under Advanced in the sidebar. we don't use it, test it or support it, and setup never asks about it. if you want it, it's yours: point your coding agent at the code and fix or change it to your heart's content.
-- **telemetry.** we just don't have any. [`0e2948a`][0e2948a], [#3]
-- **the built-in updater.** it updates to FluidVoice, which would replace this build, so it is off. you update by downloading the new release or rebuilding. [`19202c1`][19202c1], [#3]
-
-### upstream.
-
-we follow FluidVoice's work and port the fixes that fit here by hand, crediting each in the commit. what we took, what we skipped, and why: [UPSTREAM.md](UPSTREAM.md).
 
 ## contributing.
 
 bugs and ideas go in [issues](https://github.com/BenevolentFutures/MouthKeys/issues). pull requests target `main`; start with [CONTRIBUTING.md](CONTRIBUTING.md), and [docs/BUILDING.md](docs/BUILDING.md) for the build.
 
----
-
-*the best way to get what's in your head into your machine is to say it.*
-
----
-
 ## license.
 
-GPL-3.0, unchanged from FluidVoice. See [LICENSE](LICENSE). FluidVoice versions published before 2026-02-23 were licensed under Apache License 2.0 ([upstream's note][relicense]); MouthKeys was forked after that date.
+GPL-3.0, as FluidVoice is. see [LICENSE](LICENSE). MouthKeys is a modified version of FluidVoice, modified since 2026-08-15; [UPSTREAM.md](UPSTREAM.md) and the git history record each change.
 
-**Modification notice.** MouthKeys is a modified version of [FluidVoice](https://github.com/altic-dev/FluidVoice) by altic-dev. Atin Woodard has modified it since 2026-08-15. The changes are summarized under *what you get* and *built on FluidVoice* above; [UPSTREAM.md](UPSTREAM.md) and the git history record each one.
+---
 
-FluidVoice by altic-dev and its contributors built nearly all of this: the speech pipeline, hotkeys, typing, settings and model downloads. The models themselves come from NVIDIA, Cohere, OpenAI and Apple. If MouthKeys is useful to you, please [sponsor altic-dev](https://github.com/sponsors/altic-dev).
-
-MouthKeys is not affiliated with or endorsed by altic-dev.
+*MouthKeys is a [Stage 11 Agentics](https://stage11.ai) side project.*
 
 [base]: https://github.com/altic-dev/FluidVoice/commit/d62adc9ac35467f9933fda689111514545466a2d
-[relicense]: https://github.com/altic-dev/FluidVoice/commit/76bc885e875e368fe5938fa44bd7246669c6b84f
 [0e2948a]: https://github.com/BenevolentFutures/MouthKeys/commit/0e2948ac
-[19202c1]: https://github.com/BenevolentFutures/MouthKeys/commit/19202c1a
 [8ed75b9]: https://github.com/BenevolentFutures/MouthKeys/commit/8ed75b9a
 [8ab26a8]: https://github.com/BenevolentFutures/MouthKeys/commit/8ab26a8f
 [8295536]: https://github.com/BenevolentFutures/MouthKeys/commit/82955361
