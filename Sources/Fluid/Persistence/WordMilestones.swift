@@ -123,7 +123,7 @@ final class WordMilestoneStore: ObservableObject {
     @Published private(set) var ledger: Ledger
 
     /// The line to celebrate once the dictation that crossed it has been delivered. It stays
-    /// until its pop has played (`clearPendingCelebration`), and survives a relaunch.
+    /// until the user has closed its pop (`clearPendingCelebration`), and survives a relaunch.
     private(set) var pendingCelebration: Int?
 
     init(defaults: UserDefaults? = .standard, settleDelay: TimeInterval = 1) {
@@ -213,8 +213,8 @@ final class WordMilestoneStore: ObservableObject {
         )
     }
 
-    /// The pop for `threshold` has played: it is no longer pending (also on disk). A higher line
-    /// that became pending meanwhile stays.
+    /// The user closed the pop for `threshold`: it is no longer pending (also on disk). A higher
+    /// line that became pending meanwhile stays.
     func clearPendingCelebration(_ threshold: Int) {
         guard self.pendingCelebration == threshold else { return }
         self.pendingCelebration = nil

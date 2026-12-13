@@ -7883,7 +7883,7 @@ final class WordMilestoneTests: XCTestCase {
         XCTAssertEqual(UserDefaults.standard.object(forKey: "WordMilestoneLifetimeWords") as? Int, before)
     }
 
-    func testACelebrationStaysPendingUntilItsPopHasPlayed() {
+    func testACelebrationStaysPendingUntilItsPopHasBeenClicked() {
         let celebration = WordMilestoneCelebration.shared
         let savedPresenter = celebration.presenter
         defer { celebration.presenter = savedPresenter }
@@ -7904,16 +7904,16 @@ final class WordMilestoneTests: XCTestCase {
         celebration.dictationDelivered()
         XCTAssertEqual(shown.map(\.threshold), [line], "A second delivery does not restart a pop on its way")
         XCTAssertEqual(shown.first?.source, .dictation)
-        XCTAssertEqual(store.pendingCelebration, line, "Still pending while the pop plays")
+        XCTAssertEqual(store.pendingCelebration, line, "Still pending while the pop waits for its click")
 
-        // A recovery card took its place (or it could not show): the celebration is kept.
+        // A card took its place before the click (or it could not show): the celebration is kept.
         finish[0](false)
         XCTAssertEqual(store.pendingCelebration, line)
         celebration.dictationDelivered()
         XCTAssertEqual(shown.map(\.threshold), [line, line], "It comes back with the next delivered dictation")
 
         finish[1](true)
-        XCTAssertNil(store.pendingCelebration, "Played: used up")
+        XCTAssertNil(store.pendingCelebration, "Clicked: used up")
         celebration.dictationDelivered()
         XCTAssertEqual(shown.count, 2)
         XCTAssertFalse(WordMilestonePopController.shared.isShowing, "The test host never shows the pop")
@@ -7978,15 +7978,20 @@ final class WordMilestonePopTests: XCTestCase {
         XCTAssertEqual(jaws, [3, 0, 3, 0, 0])
         var changes = 0
         var previous = Pop.frame(at: 0, threshold: self.line).jaw
-        for tick in 0..<Int(Pop.duration(reducedMotion: false) * 1000) {
+        for tick in 0..<Int((Pop.settledAt + 2) * 1000) {
             let jaw = Pop.frame(at: Double(tick) / 1000, threshold: self.line).jaw
             if jaw != previous { changes += 1 }
             previous = jaw
         }
         XCTAssertLessThanOrEqual(changes, 8, "The jaw moves a handful of times in the whole pop")
 
-        XCTAssertEqual(Pop.duration(reducedMotion: false), Pop.fadeAt + DatasheetTheme.Motion.dismiss, accuracy: 0.0001, "A 120 ms fade ends it")
-        XCTAssertLessThan(Pop.duration(reducedMotion: false), 4, "Short")
+        // Then it holds: the finished card waits for its click and changes no more.
+        XCTAssertLessThan(Pop.settledAt, 3, "It has said everything within three seconds")
+        XCTAssertEqual(
+            Pop.frame(at: Pop.settledAt + 0.01, threshold: self.line),
+            Pop.frame(at: Pop.settledAt + 600, threshold: self.line),
+            "Ten minutes on, the same card"
+        )
     }
 
     /// The panel redraws the card only at `changeTimes`: drawing at those moments must show every
@@ -8001,11 +8006,11 @@ final class WordMilestonePopTests: XCTestCase {
             let times = Pop.changeTimes(threshold: line)
             XCTAssertEqual(times.first, 0, "\(line)")
             XCTAssertEqual(times, times.sorted(), "\(line)")
-            XCTAssertLessThan(try XCTUnwrap(times.last), Pop.fadeAt, "\(line): nothing changes during the hold before the fade")
+            XCTAssertEqual(try XCTUnwrap(times.last), Pop.settledAt, accuracy: 0.0001, "\(line): nothing is redrawn once it has settled")
             XCTAssertLessThan(times.count, 70, "\(line): a few dozen redraws, not a frame clock")
             let stepped = distinct(times.map { Pop.frame(at: $0 + Pop.stepSlack, threshold: line) })
             // Every half millisecond between whole ones, so no sample sits on a step's own moment.
-            let fine = distinct((0..<Int(Pop.fadeAt * 1000)).map { Pop.frame(at: (Double($0) + 0.5) / 1000, threshold: line) })
+            let fine = distinct((0..<Int((Pop.settledAt + 2) * 1000)).map { Pop.frame(at: (Double($0) + 0.5) / 1000, threshold: line) })
             XCTAssertEqual(stepped, fine, "\(line)")
         }
         XCTAssertEqual(Pop.changeTimes(threshold: self.line, reducedMotion: true), [0])
@@ -8041,14 +8046,14 @@ final class WordMilestonePopTests: XCTestCase {
         XCTAssertFalse((0..<7).contains { DatasheetGrinGilding.brand.isGold(upper: true, index: $0, teeth: 7) })
     }
 
-    func testReducedMotionShowsTheFinishedCardThenCuts() {
+    func testReducedMotionShowsTheFinishedCardAtOnce() {
         let frame = Pop.frame(at: 0.1, threshold: self.line, reducedMotion: true)
         XCTAssertEqual(frame.typed, Pop.sentence(self.line).count)
         XCTAssertEqual(frame.gilding, .run(14))
         XCTAssertTrue(frame.placardIsGold)
         XCTAssertEqual(frame.jaw, 0)
         XCTAssertTrue(frame.showsBrackets)
-        XCTAssertEqual(Pop.duration(reducedMotion: true), Pop.reducedHold)
+        XCTAssertEqual(frame, Pop.frame(at: 600, threshold: self.line, reducedMotion: true))
     }
 
     func testThePopSitsAboveThePillAndInsideTheScreen() throws {
@@ -8056,7 +8061,13 @@ final class WordMilestonePopTests: XCTestCase {
         let screen = try XCTUnwrap(NSScreen.screens.first)
         let frame = WordMilestonePopController.frame(on: screen)
         XCTAssertEqual(frame.size, WordMilestonePopView.size)
-        let card = frame.insetBy(dx: WordMilestonePopView.margin, dy: WordMilestonePopView.margin)
+        let insets = WordMilestonePopView.insets
+        let card = NSRect(
+            x: frame.minX + insets.leading,
+            y: frame.minY + insets.bottom,
+            width: WordMilestonePopCard.width,
+            height: WordMilestonePopCard.height
+        )
         XCTAssertTrue(screen.visibleFrame.contains(card), "\(card) in \(screen.visibleFrame)")
     }
 
@@ -8096,7 +8107,7 @@ final class WordMilestonePopTests: XCTestCase {
             ("dark", self.line, .darkAqua), ("light", self.line, .aqua), ("dark-2m", 2_000_000, .darkAqua),
         ]
         for (name, line, appearance) in films {
-            let frames = Int((Pop.duration(reducedMotion: false) * 30).rounded(.up)) + 1
+            let frames = Int(((Pop.settledAt + 1.2) * 30).rounded(.up)) + 1
             for index in 0..<frames {
                 let rep = try render(at: Double(index) / 30, line: line, appearance: appearance)
                 try DatasheetRenderStage.write(rep, to: folder.appendingPathComponent(String(format: "film-%@/%03d.png", name, index)))

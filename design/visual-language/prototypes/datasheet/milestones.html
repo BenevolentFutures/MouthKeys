@@ -263,7 +263,7 @@ body {
     <div class="dir-head"><span class="tag">2</span><h2>Full gold, with the words on top</h2><span class="rule"></span><button data-replay>REPLAY</button></div>
     <p class="lede">Round 2, after your notes. The words say what this is and type themselves in, the number in gold. Under them gold runs the icon's grin one tooth at a time, slower than before (the top row left to right, then around the bottom row right to left). On 1M and 10M the gold stays until the whole grin is gold and the placard goes gold with the last tooth; on the other lines (try 2M or 10K) one gold tooth makes the same trip and nothing stays. No chatter: the jaw opens as the gold runs, bites once, then laughs twice, slowly.</p>
     <div class="stage"></div>
-    <div class="mono beats"><b>0.00</b> paste posted, card is there, words start typing · <b>0.56</b> the number types in gold, the gold run starts, 80 ms a tooth · <b>1.23</b> sentence complete · <b>1.68</b> full gold, placard gold, brackets, bite · <b>1.9–2.7</b> two slow laughs · <b>3.4</b> fades 120 ms</div>
+    <div class="mono beats"><b>0.00</b> paste posted, card is there, words start typing · <b>0.56</b> the number types in gold, the gold run starts, 80 ms a tooth · <b>1.23</b> sentence complete · <b>1.68</b> full gold, placard gold, brackets, bite · <b>1.9–2.7</b> two slow laughs · then it <b>stays until you click it</b> (120 ms fade); on this page the loop replays it</div>
   </section>
 
   <div class="mono round">Round 1 · kept for the record · these play on Replay only</div>
@@ -301,7 +301,7 @@ body {
       <h3>True of all three</h3>
       <ul>
         <li>It fires after the paste is posted, from the delivery outcome. Nothing runs before or during the paste.</li>
-        <li>Its own click-through panel: never key, never activates, takes no click and no keystroke. The text under it is still clickable.</li>
+        <li>Its own panel: never key, never activates, takes no keystroke. One click on the card closes it; a click beside the card reaches the app beneath.</li>
         <li>A new dictation is never blocked: the pill shows as always and the pop finishes above it. It gives way to a recovery card or the history card.</li>
         <li>Reduce Motion: the final frame for 2 s, then a cut.</li>
         <li>Silent by default. The sound sketch (a soft key clack on each bite) is a feel call; it would follow the existing sound setting.</li>
@@ -596,7 +596,9 @@ DIRS.e = {
     run.at(FULL, () => { if (fullGold) ui.plate.classList.add("hot"); else ui.grin.reset(); ui.grin.jaw(0); brackets(ui); clack(1); });   // the bite
     [250, 750].forEach((d) => run.at(FULL + d, () => ui.grin.jaw(JAW_MAX)));                                                              // ha
     [500, 1000].forEach((d) => run.at(FULL + d, () => { ui.grin.jaw(0); clack(0.8); }));
-    run.at(FULL + 1750, () => ui.pop.classList.add("out"));
+    // No fade on a clock: the finished card stays until it is clicked (Atin, 2026-12-13). Here the loop replays it.
+    ui.pop.style.pointerEvents = "auto";
+    ui.pop.onclick = () => { run.cancel(); ui.pop.classList.add("out"); };
   },
 };
 
