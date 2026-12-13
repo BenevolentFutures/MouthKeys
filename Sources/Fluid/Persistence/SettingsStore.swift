@@ -2884,7 +2884,9 @@ final class SettingsStore: ObservableObject {
             self.defaults.set(false, forKey: Keys.onboardingAISkipped)
             self.defaults.set(false, forKey: Keys.onboardingPlaygroundValidated)
             self.defaults.set(false, forKey: Keys.onboardingPlaygroundSkipped)
-            self.defaults.set("en", forKey: Keys.onboardingSelectedLanguageID)
+            // Setup opens on the Mac's own language, the one the default model is picked by, so
+            // where there is a pick the engine setup shows first is the one already selected.
+            self.defaults.set(VoiceEngineLanguageCatalog.setupLanguageID(), forKey: Keys.onboardingSelectedLanguageID)
         } else {
             self.defaults.set(true, forKey: Keys.onboardingCompleted)
             self.defaults.set(0, forKey: Keys.onboardingCurrentStep)
@@ -2937,8 +2939,11 @@ final class SettingsStore: ObservableObject {
         if self.defaults.object(forKey: Keys.playgroundUsed) != nil { return true }
         if self.defaults.object(forKey: Keys.hotkeyShortcutKey) != nil { return true }
         if self.defaults.object(forKey: Keys.primaryDictationShortcutsKey) != nil { return true }
+        // A stored model is a sign of use only when the user chose it. One the app stored on its
+        // own (today's default, or the default an earlier build stored) says nothing.
         if let rawSpeechModel = self.defaults.string(forKey: Keys.selectedSpeechModel),
-           rawSpeechModel != SpeechModel.defaultModel.rawValue
+           rawSpeechModel != SpeechModel.defaultModel.rawValue,
+           rawSpeechModel != SpeechModel.earlierDefaultModel.rawValue
         {
             return true
         }
@@ -5121,9 +5126,40 @@ final class SettingsStore: ObservableObject {
             }
         }
 
-        /// Default model for the current architecture
-        static var defaultModel: SpeechModel {
-            CPUArchitecture.isAppleSilicon ? .parakeetTDT : .whisperBase
+        /// The model a fresh setup starts on. A stored selection always wins over it, so an
+        /// existing user's model never changes. Read once: the answer must not move while the
+        /// app runs, because the first read of `selectedSpeechModel` stores it.
+        static let defaultModel: SpeechModel = SpeechModel.freshSetupModel(
+            isAppleSilicon: CPUArchitecture.isAppleSilicon,
+            preferredLanguages: Locale.preferredLanguages
+        )
+
+        /// The pick for the language setup opens on, and Parakeet TDT v3 where there is none.
+        /// Intel Macs run neither Parakeet and start on Whisper Base.
+        static func freshSetupModel(isAppleSilicon: Bool, preferredLanguages: [String]) -> SpeechModel {
+            guard isAppleSilicon else { return .whisperBase }
+            return Self.pickedModel(isAppleSilicon: true, preferredLanguages: preferredLanguages) ?? .parakeetTDT
+        }
+
+        /// The default before Parakeet TDT v2 became the pick for English. Whoever was on it
+        /// without choosing it stays on it.
+        static let earlierDefaultModel: SpeechModel = CPUArchitecture.isAppleSilicon ? .parakeetTDT : .whisperBase
+
+        static let mouthKeysPickBadge = "MouthKeys Pick"
+
+        /// The one model marked "MouthKeys Pick" on this Mac, if any.
+        static let mouthKeysPick: SpeechModel? = SpeechModel.pickedModel(
+            isAppleSilicon: CPUArchitecture.isAppleSilicon,
+            preferredLanguages: Locale.preferredLanguages
+        )
+
+        /// The pick follows the language setup opens on (the Mac's first preferred language, or
+        /// English when the catalog does not have it). None on Intel, where no Parakeet runs.
+        static func pickedModel(isAppleSilicon: Bool, preferredLanguages: [String]) -> SpeechModel? {
+            guard isAppleSilicon else { return nil }
+            return VoiceEngineLanguageCatalog.mouthKeysPick(
+                forLanguageID: VoiceEngineLanguageCatalog.setupLanguageID(preferredLanguages: preferredLanguages)
+            )
         }
 
         // MARK: - UI Card Metadata
@@ -5321,9 +5357,13 @@ final class SettingsStore: ObservableObject {
 
         /// Optional badge text for the card (e.g., "MouthKeys Pick")
         var badgeText: String? {
+            self.badgeText(pick: Self.mouthKeysPick)
+        }
+
+        /// At most one model carries "MouthKeys Pick" for a given user.
+        func badgeText(pick: SpeechModel?) -> String? {
             switch self {
-            case .parakeetTDT: return "MouthKeys Pick"
-            case .parakeetTDTv2: return "MouthKeys Pick"
+            case .parakeetTDT, .parakeetTDTv2: return self == pick ? Self.mouthKeysPickBadge : nil
             case .parakeetRealtime: return "Beta"
             case .qwen3Asr: return "Beta"
             case .cohereTranscribeSixBit: return "New"
@@ -6007,8 +6047,10 @@ extension SettingsStore {
                let model = SpeechModel(rawValue: rawValue)
             {
                 // If Qwen was previously selected, transparently fall back while preview is disabled.
+                // The fallback stays what these users have been dictating with: the fresh-setup
+                // default moving to Parakeet TDT v2 must not move them.
                 if model == .qwen3Asr, !SpeechModel.qwenPreviewEnabled {
-                    return SpeechModel.defaultModel
+                    return SpeechModel.earlierDefaultModel
                 }
                 if model == .nemotronStreaming320 {
                     return .nemotronStreaming
@@ -6100,7 +6142,8 @@ extension SettingsStore {
 
     /// Migrates old TranscriptionProviderOption + WhisperModelSize settings to new SpeechModel
     private func migrateToSpeechModel() -> SpeechModel {
-        let oldProvider = self.defaults.string(forKey: Keys.selectedTranscriptionProvider) ?? "auto"
+        let storedProvider = self.defaults.string(forKey: Keys.selectedTranscriptionProvider)
+        let oldProvider = storedProvider ?? "auto"
         let oldWhisperSize = self.defaults.string(forKey: Keys.whisperModelSize) ?? "ggml-base.bin"
 
         let newModel: SpeechModel
@@ -6117,9 +6160,11 @@ extension SettingsStore {
             default: newModel = .whisperBase
             }
         case "fluidAudio":
-            newModel = CPUArchitecture.isAppleSilicon ? .parakeetTDT : .whisperBase
+            newModel = SpeechModel.earlierDefaultModel
         default: // "auto"
-            newModel = SpeechModel.defaultModel
+            // Nothing stored at all is a fresh setup. A stored "auto" is a user from before the
+            // unified setting, who keeps the model "auto" meant then.
+            newModel = storedProvider == nil ? SpeechModel.defaultModel : SpeechModel.earlierDefaultModel
         }
 
         // Persist the migrated value

@@ -7956,3 +7956,116 @@ final class DatasheetOuterBorderTests: XCTestCase {
         XCTAssertTrue(settings.overlayOuterBorderEnabled)
     }
 }
+
+/// A fresh setup starts English speakers on Parakeet TDT v2, the model MouthKeys is used with
+/// every day, and marks at most one model as the pick.
+@MainActor
+final class SetupDefaultModelTests: XCTestCase {
+    private typealias SpeechModel = SettingsStore.SpeechModel
+
+    private func routes(_ languageID: String) -> [VoiceEngineLanguageRoute] {
+        VoiceEngineLanguageCatalog.routes(forLanguageID: languageID, availableModels: SpeechModel.allCases)
+    }
+
+    func testFreshSetupStartsEnglishOnParakeetV2AndOtherLanguagesOnV3() {
+        func model(_ languages: [String]) -> SpeechModel {
+            SpeechModel.freshSetupModel(isAppleSilicon: true, preferredLanguages: languages)
+        }
+
+        XCTAssertEqual(model(["en-US"]), .parakeetTDTv2)
+        XCTAssertEqual(model(["en_GB", "de-DE"]), .parakeetTDTv2)
+        // Only the first preferred language counts: v2 cannot transcribe German.
+        XCTAssertEqual(model(["de-DE", "en-US"]), .parakeetTDT)
+        XCTAssertEqual(model(["ja-JP"]), .parakeetTDT)
+        // A language the catalog does not have opens setup on English, so it starts on v2 too.
+        XCTAssertEqual(model(["ga-IE"]), .parakeetTDTv2)
+        XCTAssertEqual(model([]), .parakeetTDTv2)
+        XCTAssertEqual(
+            SpeechModel.freshSetupModel(isAppleSilicon: false, preferredLanguages: ["en-US"]),
+            .whisperBase
+        )
+    }
+
+    func testAtMostOneModelCarriesThePickBadge() {
+        func picked(_ pick: SpeechModel?) -> [SpeechModel] {
+            SpeechModel.allCases.filter { $0.badgeText(pick: pick) == SpeechModel.mouthKeysPickBadge }
+        }
+
+        XCTAssertEqual(picked(.parakeetTDTv2), [.parakeetTDTv2])
+        XCTAssertEqual(picked(.parakeetTDT), [.parakeetTDT])
+        XCTAssertEqual(picked(nil), [])
+        // The other badges do not depend on the pick.
+        XCTAssertEqual(SpeechModel.parakeetRealtime.badgeText(pick: .parakeetTDTv2), "Beta")
+        XCTAssertEqual(SpeechModel.cohereTranscribeSixBit.badgeText(pick: nil), "New")
+
+        func pick(_ languages: [String], appleSilicon: Bool = true) -> SpeechModel? {
+            SpeechModel.pickedModel(isAppleSilicon: appleSilicon, preferredLanguages: languages)
+        }
+        XCTAssertEqual(pick(["en-US"]), .parakeetTDTv2)
+        XCTAssertEqual(pick(["fr-FR"]), .parakeetTDT)
+        // Neither Parakeet TDT transcribes Japanese, and no Parakeet runs on Intel: no pick.
+        XCTAssertNil(pick(["ja-JP"]))
+        XCTAssertNil(pick(["en-US"], appleSilicon: false))
+    }
+
+    func testSetupMarksThePickForALanguageAndShowsItFirst() {
+        let english = self.routes("en")
+        XCTAssertEqual(english.first?.model, .parakeetTDTv2)
+        XCTAssertEqual(english.filter { $0.badgeText != nil }.map(\.model), [.parakeetTDTv2])
+        XCTAssertEqual(english.first?.badgeText, SpeechModel.mouthKeysPickBadge)
+        // English can still pick v3: it is offered, just not marked.
+        XCTAssertTrue(english.contains { $0.model == .parakeetTDT })
+
+        let german = self.routes("de")
+        XCTAssertEqual(german.first?.model, .parakeetTDT)
+        XCTAssertEqual(german.filter { $0.badgeText != nil }.map(\.model), [.parakeetTDT])
+
+        let japanese = self.routes("ja")
+        XCTAssertFalse(japanese.isEmpty)
+        XCTAssertTrue(japanese.allSatisfy { $0.badgeText == nil })
+
+        // The step names Parakeet v2 only where it is the card shown first.
+        XCTAssertTrue(
+            OnboardingFlowView.voiceEngineStepSubtitle(languageName: "English", firstModel: english.first?.model)
+                .hasPrefix("Parakeet v2 is the model we use every day")
+        )
+        XCTAssertEqual(
+            OnboardingFlowView.voiceEngineStepSubtitle(languageName: "German", firstModel: german.first?.model),
+            "Recommended for German. You can see more options if needed."
+        )
+    }
+
+    func testSetupOpensOnTheMacsLanguageWithItsPickAlreadySelected() {
+        func languageID(_ languages: [String]) -> String {
+            VoiceEngineLanguageCatalog.setupLanguageID(preferredLanguages: languages)
+        }
+
+        XCTAssertEqual(languageID(["en-US"]), "en")
+        XCTAssertEqual(languageID(["de-DE", "en-US"]), "de")
+        XCTAssertEqual(languageID(["zh-Hans_CN"]), "zh")
+        XCTAssertEqual(languageID(["nb-NO"]), "no")
+        XCTAssertEqual(languageID(["fil-PH"]), "tl")
+        XCTAssertEqual(languageID(["ga-IE"]), "en")
+        XCTAssertEqual(languageID([]), "en")
+
+        // Wherever there is a pick, the model stored before setup opens is the engine setup
+        // shows first, so the card the step recommends is the one already selected. That holds
+        // for an unknown language too, which opens on English.
+        for languages in [["en-US"], ["en-AU", "fr-FR"], ["de-DE"], ["fr-CA", "en-CA"], ["uk-UA"], ["ga-IE"], []] {
+            XCTAssertEqual(
+                self.routes(languageID(languages)).first?.model,
+                SpeechModel.freshSetupModel(isAppleSilicon: true, preferredLanguages: languages),
+                "\(languages)"
+            )
+        }
+
+        // A language neither Parakeet covers has no pick: setup opens on it and its own first
+        // engine (never an English-only one) is what Continue applies.
+        for languages in [["ja-JP"], ["ko-KR"], ["nb-NO"], ["hi-IN"]] {
+            let first = self.routes(languageID(languages)).first
+            XCTAssertNotNil(first, "\(languages)")
+            XCTAssertNil(first?.badgeText, "\(languages)")
+            XCTAssertNotEqual(first?.model, .parakeetTDTv2, "\(languages)")
+        }
+    }
+}
