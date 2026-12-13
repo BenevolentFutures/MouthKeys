@@ -52,11 +52,7 @@ the average American types about 40 words a minute. with a little practice, it's
 | **your voice** | local. audio and text stay on your Mac. |
 | **updater** | off. the app never phones home to update itself. we think it's perfect, so we only ship an update when we absolutely have to. |
 
-the app goes online only by your choice:
-
-- to download the speech model you pick.
-- for AI cleanup, if you set up a provider. it's under Advanced in the sidebar, and we don't use, test or support it: if you want it, point your coding agent at the code and fix or change it to your heart's content. Ollama and LM Studio stay on your Mac.
-- for **Apple ASR Legacy**, which lets macOS choose where speech is recognized, and that may be Apple's servers. every other engine runs on the Mac.
+the app goes online only to download the speech model you pick, unless you turn on an optional online feature yourself.
 
 Feedback opens a draft GitHub issue in your browser. the app posts nothing; you read it and submit it yourself.
 
@@ -70,7 +66,7 @@ Feedback opens a draft GitHub issue in your browser. the app posts nothing; you 
 
 that's the whole install. you don't need to clone this repo, install Xcode or build anything. the app is signed with a Developer ID and notarized by Apple, so it opens like any other app.
 
-it runs on macOS 15 or later. Parakeet, Nemotron and Cohere, the default engines, need Apple Silicon. Apple Speech needs macOS 26. Whisper up to Medium and Apple ASR Legacy, the older Apple engine, also run on Intel, which this fork has not tested.
+it runs on macOS 15 or later. Parakeet, Nemotron and Cohere, the default engines, need Apple Silicon. Apple Speech needs macOS 26. Whisper up to Medium also runs on Intel, which this fork has not tested.
 
 **updating.** the app does not update itself. download the new DMG and drag MouthKeys over the old one; your settings, dictionary, history and permissions stay.
 
@@ -88,7 +84,7 @@ cd MouthKeys
 
 ### first launch.
 
-**permissions.** Microphone, to hear you. Accessibility, to type into other apps. Apple ASR Legacy also asks for Speech Recognition. then pick a speech model. on Apple Silicon, setup starts English speakers on Parakeet TDT v2, the model we dictate with every day (about a 440 MiB download), and the other languages Parakeet covers on the multilingual v3 (about 460 MiB). v2 is a great default for English, and every other engine is there too, in setup or later in settings.
+**permissions.** Microphone, to hear you. Accessibility, to type into other apps. then pick a speech model. on Apple Silicon, setup starts English speakers on Parakeet TDT v2, the model we dictate with every day (about a 440 MiB download), and the other languages Parakeet covers on the multilingual v3 (about 460 MiB). v2 is a great default for English, and every other engine is there too, in setup or later in settings.
 
 **coming from 0.1.0.** from 0.1.1 MouthKeys has its own bundle ID. on its first launch it copies your settings, dictionary and history from 0.1.0 once and leaves the old copy untouched. macOS sees a new app, so it asks for Microphone and Accessibility again.
 
