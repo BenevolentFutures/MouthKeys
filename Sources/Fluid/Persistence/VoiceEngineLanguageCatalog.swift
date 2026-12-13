@@ -46,13 +46,12 @@ struct VoiceEngineLanguageRoute: Identifiable, Equatable {
         "\(self.language.id)-\(self.model.rawValue)-\(self.binding.id)"
     }
 
+    /// One route per language carries the pick: the engine setup shows first for it. English
+    /// has both Parakeet TDT routes, and only v2 is marked.
     var badgeText: String? {
-        switch self.model {
-        case .parakeetTDT, .parakeetTDTv2:
-            return "Optimized for MouthKeys"
-        default:
-            return nil
-        }
+        self.model == SettingsStore.SpeechModel.mouthKeysPick(forLanguageID: self.language.id)
+            ? SettingsStore.SpeechModel.mouthKeysPickBadge
+            : nil
     }
 }
 
@@ -91,6 +90,28 @@ enum VoiceEngineLanguageCatalog {
         availableModels: [SettingsStore.SpeechModel] = SettingsStore.SpeechModel.availableModels
     ) -> VoiceEngineLanguage? {
         self.allLanguages(availableModels: availableModels).first { $0.id == id }
+    }
+
+    /// The catalog's ID for a system language identifier ("en-US", "zh-Hans_CN", "nb"): its
+    /// primary subtag, or the catalog's own spelling where that differs.
+    static func languageID(forLocaleIdentifier identifier: String) -> String {
+        let primary = identifier
+            .split(whereSeparator: { $0 == "-" || $0 == "_" })
+            .first
+            .map { $0.lowercased() } ?? ""
+        return Self.systemLanguageAliases[primary] ?? primary
+    }
+
+    /// The language a fresh setup starts on: the Mac's first preferred language when an engine
+    /// on this Mac can transcribe it, otherwise English.
+    static func setupLanguageID(
+        preferredLanguages: [String] = Locale.preferredLanguages,
+        availableModels: [SettingsStore.SpeechModel] = SettingsStore.SpeechModel.availableModels
+    ) -> String {
+        guard let preferred = preferredLanguages.first.map(Self.languageID(forLocaleIdentifier:)),
+              Self.language(id: preferred, availableModels: availableModels) != nil
+        else { return "en" }
+        return preferred
     }
 
     static func routes(
@@ -198,6 +219,13 @@ enum VoiceEngineLanguageCatalog {
         let supportedLocales = self.legacyAppleLocaleIDs
         return preferredLocales.first { supportedLocales.contains($0) }
     }
+
+    /// macOS names these languages differently from the catalog (which follows Whisper).
+    private static let systemLanguageAliases: [String: String] = [
+        "nb": "no",
+        "fil": "tl",
+        "jv": "jw",
+    ]
 
     private static let popularLanguageIDs: Set<String> = [
         "en",

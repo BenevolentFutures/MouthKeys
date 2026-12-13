@@ -7956,3 +7956,138 @@ final class DatasheetOuterBorderTests: XCTestCase {
         XCTAssertTrue(settings.overlayOuterBorderEnabled)
     }
 }
+
+/// A fresh setup starts English speakers on Parakeet TDT v2, the model MouthKeys is used with
+/// every day, and marks one model as the pick. A stored model always wins.
+@MainActor
+final class SetupDefaultModelTests: XCTestCase {
+    private typealias SpeechModel = SettingsStore.SpeechModel
+
+    func testFreshSetupStartsEnglishOnParakeetV2AndEveryOtherLanguageOnV3() {
+        func model(_ languages: [String]) -> SpeechModel {
+            SpeechModel.freshSetupModel(isAppleSilicon: true, preferredLanguages: languages)
+        }
+
+        XCTAssertEqual(model(["en-US"]), .parakeetTDTv2)
+        XCTAssertEqual(model(["en_GB", "de-DE"]), .parakeetTDTv2)
+        XCTAssertEqual(model(["en"]), .parakeetTDTv2)
+        // Only the first preferred language counts: v2 cannot transcribe German.
+        XCTAssertEqual(model(["de-DE", "en-US"]), .parakeetTDT)
+        XCTAssertEqual(model(["ja-JP"]), .parakeetTDT)
+        XCTAssertEqual(model([]), .parakeetTDT)
+        XCTAssertEqual(
+            SpeechModel.freshSetupModel(isAppleSilicon: false, preferredLanguages: ["en-US"]),
+            .whisperBase
+        )
+    }
+
+    func testOnlyOneModelCarriesThePickBadge() {
+        for pick in [SpeechModel.parakeetTDTv2, .parakeetTDT] {
+            let picked = SpeechModel.allCases.filter { $0.badgeText(pick: pick) == SpeechModel.mouthKeysPickBadge }
+            XCTAssertEqual(picked, [pick])
+        }
+        // An Intel Mac starts on Whisper Base, which carries no badge; nothing is marked there.
+        XCTAssertTrue(SpeechModel.allCases.allSatisfy {
+            $0.badgeText(pick: .whisperBase) != SpeechModel.mouthKeysPickBadge
+        })
+        // The other badges do not depend on the pick.
+        XCTAssertEqual(SpeechModel.parakeetRealtime.badgeText(pick: .parakeetTDTv2), "Beta")
+        XCTAssertEqual(SpeechModel.cohereTranscribeSixBit.badgeText(pick: .parakeetTDT), "New")
+        XCTAssertNil(SpeechModel.whisperBase.badgeText(pick: .parakeetTDTv2))
+    }
+
+    func testSetupMarksOneRouteForALanguageAndShowsItFirst() {
+        func routes(_ languageID: String) -> [VoiceEngineLanguageRoute] {
+            VoiceEngineLanguageCatalog.routes(forLanguageID: languageID, availableModels: SpeechModel.allCases)
+        }
+
+        let english = routes("en")
+        XCTAssertEqual(english.first?.model, .parakeetTDTv2)
+        XCTAssertEqual(english.filter { $0.badgeText != nil }.map(\.model), [.parakeetTDTv2])
+        XCTAssertEqual(english.first?.badgeText, SpeechModel.mouthKeysPickBadge)
+        // English can still pick v3: it is offered, just not marked.
+        XCTAssertTrue(english.contains { $0.model == .parakeetTDT })
+
+        let german = routes("de")
+        XCTAssertEqual(german.first?.model, .parakeetTDT)
+        XCTAssertEqual(german.filter { $0.badgeText != nil }.map(\.model), [.parakeetTDT])
+
+        // Neither Parakeet TDT transcribes Japanese, so nothing is marked.
+        let japanese = routes("ja")
+        XCTAssertFalse(japanese.isEmpty)
+        XCTAssertTrue(japanese.allSatisfy { $0.badgeText == nil })
+    }
+
+    func testSetupStartsOnTheMacsLanguageAndItsFirstEngineIsTheDefaultModel() {
+        func languageID(_ languages: [String]) -> String {
+            VoiceEngineLanguageCatalog.setupLanguageID(
+                preferredLanguages: languages,
+                availableModels: SpeechModel.allCases
+            )
+        }
+
+        XCTAssertEqual(languageID(["en-US"]), "en")
+        XCTAssertEqual(languageID(["de-DE", "en-US"]), "de")
+        XCTAssertEqual(languageID(["zh-Hans_CN"]), "zh")
+        XCTAssertEqual(languageID(["nb-NO"]), "no")
+        XCTAssertEqual(languageID(["fil-PH"]), "tl")
+        XCTAssertEqual(languageID(["xx-YY"]), "en")
+        XCTAssertEqual(languageID([]), "en")
+        // No engine on the Mac transcribes the language: English.
+        XCTAssertEqual(
+            VoiceEngineLanguageCatalog.setupLanguageID(preferredLanguages: ["de-DE"], availableModels: []),
+            "en"
+        )
+
+        // The model stored before setup opens is the engine setup shows first, so the card the
+        // step recommends is the one already selected.
+        for languages in [["en-US"], ["en-AU", "fr-FR"], ["de-DE"], ["fr-CA", "en-CA"], ["uk-UA"]] {
+            let firstRoute = VoiceEngineLanguageCatalog.routes(
+                forLanguageID: languageID(languages),
+                availableModels: SpeechModel.allCases
+            ).first
+            XCTAssertEqual(
+                firstRoute?.model,
+                SpeechModel.freshSetupModel(isAppleSilicon: true, preferredLanguages: languages),
+                "\(languages)"
+            )
+        }
+    }
+
+    func testAModelTheAppStoredOnItsOwnIsNotASignOfUse() {
+        XCTAssertEqual(
+            SpeechModel.automaticDefaults(isAppleSilicon: true, defaultModel: .parakeetTDTv2),
+            [.parakeetTDT, .parakeetTDTv2]
+        )
+        XCTAssertEqual(SpeechModel.automaticDefaults(isAppleSilicon: true, defaultModel: .parakeetTDT), [.parakeetTDT])
+        XCTAssertEqual(SpeechModel.automaticDefaults(isAppleSilicon: false, defaultModel: .whisperBase), [.whisperBase])
+    }
+
+    func testAStoredModelWinsOverTheDefault() {
+        #if arch(arm64)
+        let settings = SettingsStore.shared
+        let original = settings.selectedSpeechModel
+        defer { settings.selectedSpeechModel = original }
+
+        for stored in [SpeechModel.parakeetTDT, .parakeetTDTv2] {
+            settings.selectedSpeechModel = stored
+            XCTAssertEqual(settings.selectedSpeechModel, stored)
+        }
+        #endif
+    }
+
+    func testVoiceEngineStepSaysParakeetV2IsWhatWeUse() {
+        XCTAssertEqual(
+            OnboardingFlowView.voiceEngineStepSubtitle(languageName: "English", firstModel: .parakeetTDTv2),
+            "Parakeet v2 is the model we use every day, and a great default. You can pick any other engine if you prefer."
+        )
+        XCTAssertEqual(
+            OnboardingFlowView.voiceEngineStepSubtitle(languageName: "German", firstModel: .parakeetTDT),
+            "Recommended for German. You can see more options if needed."
+        )
+        XCTAssertEqual(
+            OnboardingFlowView.voiceEngineStepSubtitle(languageName: "English", firstModel: .whisperSmall),
+            "Recommended for English. You can see more options if needed."
+        )
+    }
+}

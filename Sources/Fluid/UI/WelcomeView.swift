@@ -779,7 +779,19 @@ struct OnboardingFlowView: View {
     }
 
     private var recommendedModelReasonText: String {
-        "Recommended for \(self.selectedOnboardingLanguage.displayName). You can see more options if needed."
+        Self.voiceEngineStepSubtitle(
+            languageName: self.selectedOnboardingLanguage.displayName,
+            firstModel: self.primaryDisplayedModelRoute?.model
+        )
+    }
+
+    /// Parakeet TDT v2 is the model MouthKeys is used with every day, so where setup shows it
+    /// first (English on Apple Silicon) the step says so. The name matches the card's.
+    static func voiceEngineStepSubtitle(languageName: String, firstModel: SettingsStore.SpeechModel?) -> String {
+        guard firstModel == .parakeetTDTv2 else {
+            return "Recommended for \(languageName). You can see more options if needed."
+        }
+        return "Parakeet v2 is the model we use every day, and a great default. You can pick any other engine if you prefer."
     }
 
     private var isRecommendedModelDownloaded: Bool {

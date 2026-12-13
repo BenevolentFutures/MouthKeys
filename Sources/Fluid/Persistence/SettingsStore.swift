@@ -2884,7 +2884,9 @@ final class SettingsStore: ObservableObject {
             self.defaults.set(false, forKey: Keys.onboardingAISkipped)
             self.defaults.set(false, forKey: Keys.onboardingPlaygroundValidated)
             self.defaults.set(false, forKey: Keys.onboardingPlaygroundSkipped)
-            self.defaults.set("en", forKey: Keys.onboardingSelectedLanguageID)
+            // Setup starts on the Mac's own language, the same one the default model is picked
+            // by, so the engine it recommends first is the one already selected.
+            self.defaults.set(VoiceEngineLanguageCatalog.setupLanguageID(), forKey: Keys.onboardingSelectedLanguageID)
         } else {
             self.defaults.set(true, forKey: Keys.onboardingCompleted)
             self.defaults.set(0, forKey: Keys.onboardingCurrentStep)
@@ -2937,8 +2939,13 @@ final class SettingsStore: ObservableObject {
         if self.defaults.object(forKey: Keys.playgroundUsed) != nil { return true }
         if self.defaults.object(forKey: Keys.hotkeyShortcutKey) != nil { return true }
         if self.defaults.object(forKey: Keys.primaryDictationShortcutsKey) != nil { return true }
+        // A stored model is a sign of use only when the user chose it. One the app stored on its
+        // own (today's default, or the default an earlier build stored) says nothing.
         if let rawSpeechModel = self.defaults.string(forKey: Keys.selectedSpeechModel),
-           rawSpeechModel != SpeechModel.defaultModel.rawValue
+           !SpeechModel.automaticDefaults(
+               isAppleSilicon: CPUArchitecture.isAppleSilicon,
+               defaultModel: SpeechModel.defaultModel
+           ).map(\.rawValue).contains(rawSpeechModel)
         {
             return true
         }
@@ -5121,9 +5128,35 @@ final class SettingsStore: ObservableObject {
             }
         }
 
-        /// Default model for the current architecture
-        static var defaultModel: SpeechModel {
-            CPUArchitecture.isAppleSilicon ? .parakeetTDT : .whisperBase
+        /// The model a fresh setup starts on. A stored selection always wins over it, so an
+        /// existing user's model never changes. Read once: the answer must not move while the
+        /// app runs, because the first read of `selectedSpeechModel` stores it.
+        static let defaultModel: SpeechModel = SpeechModel.freshSetupModel(
+            isAppleSilicon: CPUArchitecture.isAppleSilicon,
+            preferredLanguages: Locale.preferredLanguages
+        )
+
+        /// The Mac's first preferred language decides: English starts on Parakeet TDT v2, any
+        /// other language on v3. Intel Macs run neither and start on Whisper Base.
+        static func freshSetupModel(isAppleSilicon: Bool, preferredLanguages: [String]) -> SpeechModel {
+            guard isAppleSilicon else { return .whisperBase }
+            let languageID = preferredLanguages.first.map(VoiceEngineLanguageCatalog.languageID(forLocaleIdentifier:))
+            return Self.mouthKeysPick(forLanguageID: languageID ?? "")
+        }
+
+        static let mouthKeysPickBadge = "MouthKeys Pick"
+
+        /// The one model MouthKeys recommends for a spoken language on Apple Silicon. Parakeet
+        /// TDT v2 is the model MouthKeys is used with every day; it is English only, so every
+        /// other language (and an unknown one) gets the multilingual v3.
+        static func mouthKeysPick(forLanguageID languageID: String) -> SpeechModel {
+            languageID == "en" ? .parakeetTDTv2 : .parakeetTDT
+        }
+
+        /// Models the app has stored on its own for this Mac, before the user chose one: today's
+        /// default, and Parakeet TDT v3, the Apple Silicon default before v2 became the pick.
+        static func automaticDefaults(isAppleSilicon: Bool, defaultModel: SpeechModel) -> Set<SpeechModel> {
+            isAppleSilicon ? [.parakeetTDT, defaultModel] : [defaultModel]
         }
 
         // MARK: - UI Card Metadata
@@ -5321,9 +5354,14 @@ final class SettingsStore: ObservableObject {
 
         /// Optional badge text for the card (e.g., "MouthKeys Pick")
         var badgeText: String? {
+            self.badgeText(pick: Self.defaultModel)
+        }
+
+        /// Only one model carries "MouthKeys Pick" for a given user: the one a fresh setup on
+        /// this Mac starts on.
+        func badgeText(pick: SpeechModel) -> String? {
             switch self {
-            case .parakeetTDT: return "MouthKeys Pick"
-            case .parakeetTDTv2: return "MouthKeys Pick"
+            case .parakeetTDT, .parakeetTDTv2: return self == pick ? Self.mouthKeysPickBadge : nil
             case .parakeetRealtime: return "Beta"
             case .qwen3Asr: return "Beta"
             case .cohereTranscribeSixBit: return "New"
@@ -6007,8 +6045,10 @@ extension SettingsStore {
                let model = SpeechModel(rawValue: rawValue)
             {
                 // If Qwen was previously selected, transparently fall back while preview is disabled.
+                // The fallback stays Parakeet TDT v3, what these users have been dictating with:
+                // the fresh-setup default moving to v2 must not move them.
                 if model == .qwen3Asr, !SpeechModel.qwenPreviewEnabled {
-                    return SpeechModel.defaultModel
+                    return CPUArchitecture.isAppleSilicon ? .parakeetTDT : .whisperBase
                 }
                 if model == .nemotronStreaming320 {
                     return .nemotronStreaming
