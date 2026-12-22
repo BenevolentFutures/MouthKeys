@@ -5,28 +5,50 @@ final class TSTTProvider: TranscriptionProvider {
     private static let installDirectory = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".tstt", isDirectory: true)
     private static let executable = installDirectory.appendingPathComponent("bin/tstt")
-    private static let model = installDirectory.appendingPathComponent("models/tiny.q8.tstt")
 
-    let name = "TSTT Tiny"
-    var isAvailable: Bool { Self.isInstalled }
+    let model: SettingsStore.SpeechModel
+    var name: String { self.model.displayName }
+    var isAvailable: Bool { Self.isInstalled(model: self.model) }
     var isReady: Bool { self.server?.isRunning == true }
     var shouldClearCacheAfterCancellation: Bool { false }
 
     private var server: TSTTServer?
     private weak var activeSession: TSTTLiveSession?
 
-    static var isInstalled: Bool {
-        FileManager.default.isExecutableFile(atPath: Self.executable.path)
-            && FileManager.default.isReadableFile(atPath: Self.model.path)
+    init(model: SettingsStore.SpeechModel) {
+        self.model = model
     }
 
-    func modelsExistOnDisk() -> Bool { Self.isInstalled }
+    private static func modelFile(for model: SettingsStore.SpeechModel) -> URL? {
+        let filename: String
+        switch model {
+        case .tsttTiny: filename = "tiny.q8.tstt"
+        case .tsttParakeetAccurate: filename = "accurate.q8.tstt"
+        case .tsttCohereNano: filename = "cohere_nano.q8.tstt"
+        default: return nil
+        }
+        return Self.installDirectory.appendingPathComponent("models", isDirectory: true).appendingPathComponent(filename)
+    }
+
+    static func isInstalled(model: SettingsStore.SpeechModel) -> Bool {
+        guard let file = Self.modelFile(for: model) else { return false }
+        return FileManager.default.isExecutableFile(atPath: Self.executable.path)
+            && FileManager.default.isReadableFile(atPath: file.path)
+    }
+
+    func modelsExistOnDisk() -> Bool { self.isAvailable }
 
     func prepare(progressHandler: ((ModelPreparationProgress) -> Void)?) async throws {
         guard !self.isReady else { return }
-        guard Self.isInstalled else { throw TSTTError.missingInstallation }
+        guard let file = Self.modelFile(for: self.model), self.isAvailable else {
+            throw TSTTError.missingInstallation(self.name)
+        }
         progressHandler?(.loading)
-        self.server = try await TSTTServer.start(executable: Self.executable, model: Self.model)
+        self.server = try await TSTTServer.start(
+            executable: Self.executable,
+            model: file,
+            autoDetectLanguage: self.model == .tsttCohereNano
+        )
     }
 
     func openSession() throws -> TSTTLiveSession {
@@ -47,7 +69,7 @@ final class TSTTProvider: TranscriptionProvider {
 }
 
 private nonisolated enum TSTTError: LocalizedError {
-    case missingInstallation
+    case missingInstallation(String)
     case helperUnavailable
     case busy
     case invalidResponse
@@ -55,8 +77,8 @@ private nonisolated enum TSTTError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .missingInstallation:
-            return "Install TSTT with the Tiny English model, then activate TSTT Tiny in Voice Engine."
+        case let .missingInstallation(name):
+            return "Install the TSTT local app and its \(name) model, then activate it in Voice Engine."
         case .helperUnavailable:
             return "The local TSTT helper could not start. Check that TSTT is up to date and try again."
         case .busy:
@@ -95,10 +117,11 @@ private final class TSTTServer {
         self.transport.webSocketTask(with: self.url)
     }
 
-    static func start(executable: URL, model: URL) async throws -> TSTTServer {
+    static func start(executable: URL, model: URL, autoDetectLanguage: Bool) async throws -> TSTTServer {
         let process = Process()
         process.executableURL = executable
         process.arguments = ["serve", "--port", "0", "--model", model.path, "--quiet"]
+        if autoDetectLanguage { process.arguments?.append(contentsOf: ["--lang", "auto"]) }
         process.standardInput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         let output = Pipe()

@@ -446,9 +446,9 @@ final class ASRService: ObservableObject {
                 // Fallback to legacy Apple Speech on older macOS
                 return self.getAppleSpeechProvider()
             }
-        case .tsttTiny:
-            if let provider = self.tsttProvider { return provider }
-            let provider = TSTTProvider()
+        case .tsttTiny, .tsttParakeetAccurate, .tsttCohereNano:
+            if let provider = self.tsttProvider, provider.model == model { return provider }
+            let provider = TSTTProvider(model: model)
             self.tsttProvider = provider
             return provider
         case .appleSpeech:
@@ -593,8 +593,8 @@ final class ASRService: ObservableObject {
             } else {
                 return AppleSpeechProvider()
             }
-        case .tsttTiny:
-            return TSTTProvider()
+        case .tsttTiny, .tsttParakeetAccurate, .tsttCohereNano:
+            return TSTTProvider(model: model)
         case .appleSpeech:
             return AppleSpeechProvider()
         case .parakeetTDT, .parakeetTDTv2:
@@ -3676,7 +3676,7 @@ final class ASRService: ObservableObject {
 
             return outputText
         } catch {
-            if SettingsStore.shared.selectedSpeechModel == .tsttTiny, !useDictionaryTrainingPath, !(error is CancellationError) {
+            if SettingsStore.shared.selectedSpeechModel.provider == .tstt, !useDictionaryTrainingPath, !(error is CancellationError) {
                 let kept = DictationAudioSnapshot(samples: capturedPCM, sampleRate: 16_000, channels: 1)
                 let stoppedAt = Date()
                 self.keptUntranscribedDictation = KeptDictation(stoppedAt: stoppedAt, audio: kept)
@@ -5918,7 +5918,7 @@ final class ASRService: ObservableObject {
         }
 
         let tsttSession = self.tsttLiveSession
-        if SettingsStore.shared.selectedSpeechModel == .tsttTiny, tsttSession?.isOpen != true { return }
+        if SettingsStore.shared.selectedSpeechModel.provider == .tstt, tsttSession?.isOpen != true { return }
         // TSTT keeps the current utterance on the helper. Send each microphone sample once.
         let chunk: [Float]
         if let tsttSession {

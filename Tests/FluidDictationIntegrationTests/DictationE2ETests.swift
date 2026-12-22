@@ -1234,11 +1234,23 @@ final class DictationE2ETests: XCTestCase {
     }
 
     func testTSTTColdDictationShowsPreviewAndFinalizes() async throws {
-        try XCTSkipUnless(TSTTProvider.isInstalled, "Install TSTT Tiny to run this integration test.")
+        try await self.checkTSTTColdDictation(model: .tsttTiny)
+    }
+
+    func testTSTTParakeetAccurateColdDictationShowsPreviewAndFinalizes() async throws {
+        try await self.checkTSTTColdDictation(model: .tsttParakeetAccurate)
+    }
+
+    func testTSTTCohereNanoColdDictationShowsPreviewAndFinalizes() async throws {
+        try await self.checkTSTTColdDictation(model: .tsttCohereNano)
+    }
+
+    private func checkTSTTColdDictation(model: SettingsStore.SpeechModel) async throws {
+        try XCTSkipUnless(model.isInstalled, "Install \(model.displayName) to run this integration test.")
         let defaults = UserDefaults.standard
         let modelKey = "SelectedSpeechModel"
         let previousModel = defaults.object(forKey: modelKey)
-        defaults.set(SettingsStore.SpeechModel.tsttTiny.rawValue, forKey: modelKey)
+        defaults.set(model.rawValue, forKey: modelKey)
         defer { defaults.set(previousModel, forKey: modelKey) }
 
         let asr = ASRService()
@@ -1253,6 +1265,7 @@ final class DictationE2ETests: XCTestCase {
         let text = await asr.stop()
         XCTAssertTrue(Self.normalize(text).contains("hello"), "Unexpected TSTT transcript: \(text)")
         XCTAssertFalse(asr.isRunning)
+        XCTAssertTrue(asr.fileTranscriptionProvider.isReady, "The selected TSTT model should stay warm after stop.")
     }
 
     func testWhisperProvider_legacyBinCacheDoesNotCountAsDownloadedOrDeletedByReadinessCheck() throws {

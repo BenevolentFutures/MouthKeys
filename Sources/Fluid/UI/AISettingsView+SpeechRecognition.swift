@@ -136,7 +136,7 @@ extension VoiceEngineSettingsView {
                         .foregroundStyle(self.palette.text2)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    if model == .cohereTranscribeSixBit, let supportedLanguageCodes = model.supportedLanguageCodes {
+                    if model == .cohereTranscribeSixBit || model == .tsttCohereNano, let supportedLanguageCodes = model.supportedLanguageCodes {
                         Text(supportedLanguageCodes)
                             .font(.system(size: 12, design: .monospaced))
                             .lineSpacing(2)
@@ -365,7 +365,7 @@ extension VoiceEngineSettingsView {
                     .disabled(self.viewModel.areSpeechModelActionsBlocked)
                 }
 
-                if !model.usesAppleLogo, model != .tsttTiny, self.viewModel.previewSpeechModel == model {
+                if !model.usesAppleLogo, model.provider != .tstt, self.viewModel.previewSpeechModel == model {
                     Button {
                         self.viewModel.deleteSpeechModel(model)
                     } label: {
@@ -378,7 +378,7 @@ extension VoiceEngineSettingsView {
                     .disabled(self.viewModel.areSpeechModelActionsBlocked)
                 }
             }
-        } else if model == .tsttTiny {
+        } else if model.provider == .tstt {
             self.actionButton("Set Up TSTT", palette: palette) {
                 self.viewModel.openTSTTSetup()
             }
@@ -438,7 +438,7 @@ extension VoiceEngineSettingsView {
                     .disabled(self.viewModel.areSpeechModelActionsBlocked)
                 }
             }
-        } else if model == .tsttTiny {
+        } else if model.provider == .tstt {
             DatasheetBracketed(rest: true) {
                 self.actionButton("Set Up TSTT") {
                     self.viewModel.openTSTTSetup()
