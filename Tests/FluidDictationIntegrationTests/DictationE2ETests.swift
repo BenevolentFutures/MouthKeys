@@ -8444,6 +8444,17 @@ final class SetupDefaultModelTests: XCTestCase {
         VoiceEngineLanguageCatalog.routes(forLanguageID: languageID, availableModels: SpeechModel.allCases)
     }
 
+    func testFirstGenerationCohereIsHiddenFromNewSelections() {
+        XCTAssertFalse(SpeechModel.availableModels.contains(.cohereTranscribeSixBit))
+        XCTAssertEqual(SpeechModel(rawValue: "cohere-transcribe-6bit"), .cohereTranscribeSixBit)
+        let cohereOptions = VoiceEngineLanguageCatalog.routes(forLanguageID: "ja").filter { $0.model.provider == .cohere }
+        #if arch(arm64)
+        XCTAssertEqual(cohereOptions.map(\.model), [.cohereTranscribe2, .cohereTranscribe2Nano])
+        #else
+        XCTAssertTrue(cohereOptions.isEmpty)
+        #endif
+    }
+
     func testCohereTranscribe2ModelsUseAutomaticLanguageRoutes() {
         for model in [SpeechModel.cohereTranscribe2, .cohereTranscribe2Nano] {
             let supportedLanguageIDs = VoiceEngineLanguageCatalog.allLanguages(availableModels: [model]).map(\.id)

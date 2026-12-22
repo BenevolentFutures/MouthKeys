@@ -5116,6 +5116,10 @@ final class SettingsStore: ObservableObject {
                 if model == .nemotronStreaming320 {
                     return false
                 }
+                // Keep saved first-generation Cohere selections usable without offering new installs.
+                if model == .cohereTranscribeSixBit {
+                    return false
+                }
                 // Filter by Apple Silicon requirement
                 if model.requiresAppleSilicon, !CPUArchitecture.isAppleSilicon {
                     return false
