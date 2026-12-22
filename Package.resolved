@@ -31,7 +31,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/altic-dev/FluidAudio.git",
       "state" : {
-        "revision" : "2e885ba247bdbbb3d3e932ba9701a5c165356df7"
+        "revision" : "36b301ce3cb0052079e0d7c4f809713d4e7eb956"
       }
     },
     {
@@ -140,15 +140,6 @@
       "state" : {
         "revision" : "2fa33e1f5e7131a7fc64c28e6d161dcec0d24820",
         "version" : "1.3.3"
-      }
-    },
-    {
-      "identity" : "transcribe-cpp-swift",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/altic-dev/transcribe-cpp-swift.git",
-      "state" : {
-        "revision" : "a16df2905f9c715344374fd2d8dd97c2712a6d96",
-        "version" : "0.1.2"
       }
     },
     {

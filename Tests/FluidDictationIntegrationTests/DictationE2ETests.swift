@@ -8444,6 +8444,35 @@ final class SetupDefaultModelTests: XCTestCase {
         VoiceEngineLanguageCatalog.routes(forLanguageID: languageID, availableModels: SpeechModel.allCases)
     }
 
+    func testFirstGenerationCohereIsHiddenFromNewSelections() {
+        XCTAssertFalse(SpeechModel.availableModels.contains(.cohereTranscribeSixBit))
+        XCTAssertEqual(SpeechModel(rawValue: "cohere-transcribe-6bit"), .cohereTranscribeSixBit)
+        let cohereOptions = VoiceEngineLanguageCatalog.routes(forLanguageID: "ja").filter { $0.model.provider == .cohere }
+        #if arch(arm64)
+        XCTAssertEqual(cohereOptions.map(\.model), [.cohereTranscribe2, .cohereTranscribe2Nano])
+        #else
+        XCTAssertTrue(cohereOptions.isEmpty)
+        #endif
+    }
+
+    func testCohereTranscribe2ModelsUseAutomaticLanguageRoutes() {
+        for model in [SpeechModel.cohereTranscribe2, .cohereTranscribe2Nano] {
+            let supportedLanguageIDs = VoiceEngineLanguageCatalog.allLanguages(availableModels: [model]).map(\.id)
+            XCTAssertEqual(Set(supportedLanguageIDs), Set([
+                "ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh",
+            ]))
+            XCTAssertEqual(self.routes("ja").first(where: { $0.model == model })?.binding, .automatic)
+            XCTAssertFalse(self.routes("ru").contains { $0.model == model })
+            XCTAssertEqual(model.provider, .cohere)
+            XCTAssertTrue(model.requiresAppleSilicon)
+            XCTAssertFalse(model.isWhisperModel)
+        }
+        XCTAssertEqual(
+            self.routes("ja").first(where: { $0.model == .cohereTranscribeSixBit })?.binding,
+            .cohere(.japanese)
+        )
+    }
+
     func testFreshSetupStartsEnglishOnParakeetV2AndOtherLanguagesOnV3() {
         func model(_ languages: [String]) -> SpeechModel {
             SpeechModel.freshSetupModel(isAppleSilicon: true, preferredLanguages: languages)
@@ -8546,3 +8575,70 @@ final class SetupDefaultModelTests: XCTestCase {
         }
     }
 }
+
+#if arch(arm64)
+@MainActor
+final class CohereV2SmokeTests: XCTestCase {
+    // These checks download and run the actual models when explicitly enabled.
+    func testNanoDictatesEnglishAndGerman() async throws {
+        try await self.verifyModel(.cohereTranscribe2Nano)
+    }
+
+    func testStandardDictatesEnglishAndGerman() async throws {
+        try await self.verifyModel(.cohereTranscribe2)
+    }
+
+    func testWhisperStillDictatesWithTheSharedMetalRuntime() async throws {
+        let fixtureRoot = try self.fixtureRoot()
+        let models = fixtureRoot.appendingPathComponent("Models")
+        let provider = WhisperProvider(modelDirectory: models, modelOverride: .whisperTiny)
+        try XCTSkipUnless(provider.modelsExistOnDisk(), "Add Whisper Tiny GGUF to the fixture Models directory.")
+        try await provider.prepare()
+        let samples = try AudioFixtureLoader.load16kMonoFloatSamples(named: "dictation_fixture", ext: "wav")
+        let transcript = try await provider.transcribe(samples)
+        XCTAssertTrue(transcript.text.localizedCaseInsensitiveContains("hello"), transcript.text)
+    }
+
+    private func fixtureRoot() throws -> URL {
+        let path = try XCTUnwrap(ProcessInfo.processInfo.environment["MOUTHKEYS_COHERE_FIXTURES"])
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    private func verifyModel(_ model: SettingsStore.SpeechModel) async throws {
+        let fixtureRoot = try self.fixtureRoot()
+        let provider = CohereV2Provider(model: model, cacheRoot: fixtureRoot.appendingPathComponent("Models"))
+        let started = Date()
+        try await provider.prepare()
+        XCTAssertTrue(provider.isReady)
+        XCTAssertTrue(provider.modelsExistOnDisk())
+        print("\(model.displayName) ready in \(Date().timeIntervalSince(started)) seconds")
+
+        let samples = try AudioFixtureLoader.load16kMonoFloatSamples(named: "dictation_fixture", ext: "wav")
+        if model.supportsStreaming {
+            let preview = try await provider.transcribeStreaming(samples)
+            XCTAssertTrue(preview.text.localizedCaseInsensitiveContains("hello"), "Preview: \(preview.text)")
+        }
+        let final = try await provider.transcribeFinal(samples)
+        XCTAssertTrue(final.text.localizedCaseInsensitiveContains("hello"), "Final: \(final.text)")
+
+        for (file, phrase) in [("english.aiff", "brown fox"), ("german.aiff", "sonne")] {
+            let start = Date()
+            let result = try await provider.transcribeFile(at: fixtureRoot.appendingPathComponent(file))
+            XCTAssertTrue(result.text.localizedCaseInsensitiveContains(phrase), "\(file): \(result.text)")
+            let elapsed = Date().timeIntervalSince(start)
+            print("\(model.displayName), \(file): \(elapsed) seconds")
+            if model == .cohereTranscribe2 {
+                XCTAssertLessThan(elapsed, 5, "Warm 2B dictation must finish faster than the CPU fallback.")
+            }
+        }
+    }
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["MOUTHKEYS_COHERE_FIXTURES"] != nil,
+            "Set TEST_RUNNER_MOUTHKEYS_COHERE_FIXTURES to enable these model downloads"
+        )
+    }
+}
+#endif

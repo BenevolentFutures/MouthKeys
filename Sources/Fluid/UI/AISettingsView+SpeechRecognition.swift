@@ -136,7 +136,7 @@ extension VoiceEngineSettingsView {
                         .foregroundStyle(self.palette.text2)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    if model == .cohereTranscribeSixBit, let supportedLanguageCodes = model.supportedLanguageCodes {
+                    if model.provider == .cohere, let supportedLanguageCodes = model.supportedLanguageCodes {
                         Text(supportedLanguageCodes)
                             .font(.system(size: 12, design: .monospaced))
                             .lineSpacing(2)

@@ -78,6 +78,8 @@ From 0.1.1 the app is `com.stage11.mouthkeys`. 0.1.0 ran under the app's earlier
 3. Copy an image (a screenshot to the clipboard), then dictate into c11. After about 1 s, Preview > File > New from Clipboard shows the image.
 4. The pill now stays up after the paste for 0.6 s ("Pasted into c11"), then fades. During that hold, click the chips and the pill: nothing is typed again or copied. Click the transparent margin just outside the pill (between the chips, or a few points beyond the edge): the click reaches c11. After the fade, click where the pill was: the click reaches c11. Repeat after a long dictation.
 
+- In **Voice Engine**, download and select **Cohere Transcribe 2 Nano**, then **Cohere Transcribe 2**. Dictate an English and a German sentence into c11 with each model. Check the pasted text without switching the language. Check the preview on Nano. The full-size model uses the CPU after stop on M1 Macs.
+
 ## 2. Other apps
 5. Dictate into TextEdit, then into a Chrome textarea. The text lands.
 6. Click a toolbar button so focus is on it, then dictate. The "No text field focused" card appears, and ⌘V pastes the transcript.

@@ -4911,6 +4911,8 @@ final class SettingsStore: ObservableObject {
         case parakeetRealtime = "parakeet-realtime"
         case qwen3Asr = "qwen3-asr"
         case cohereTranscribeSixBit = "cohere-transcribe-6bit"
+        case cohereTranscribe2 = "cohere-transcribe-2"
+        case cohereTranscribe2Nano = "cohere-transcribe-2-nano"
         case nemotronOffline = "nemotron-3.5-offline"
         case nemotronStreaming = "nemotron-3.5-streaming"
         case nemotronStreaming320 = "nemotron-3.5-streaming-320"
@@ -4942,6 +4944,8 @@ final class SettingsStore: ObservableObject {
             case .parakeetRealtime: return "Parakeet Flash (Beta)"
             case .qwen3Asr: return "Qwen3 ASR (Beta)"
             case .cohereTranscribeSixBit: return "Cohere Transcribe"
+            case .cohereTranscribe2: return "Cohere Transcribe 2"
+            case .cohereTranscribe2Nano: return "Cohere Transcribe 2 Nano"
             case .nemotronOffline: return "Nemotron 3.5 Multilingual"
             case .nemotronStreaming: return "Nemotron Speech 3.5 - Ultra Fast Low Latency"
             case .nemotronStreaming320: return "Nemotron Speech 3.5 - Ultra Fast Low Latency"
@@ -4964,6 +4968,7 @@ final class SettingsStore: ObservableObject {
             case .parakeetRealtime: return "English Only (Live Streaming)"
             case .qwen3Asr: return "30 Languages"
             case .cohereTranscribeSixBit: return "14 Languages (Select Manually)"
+            case .cohereTranscribe2, .cohereTranscribe2Nano: return "14 Languages (Auto Detect)"
             case .nemotronOffline, .nemotronStreaming, .nemotronStreaming320: return "Around 40 Languages"
             case .appleSpeech: return "System Languages"
             case .appleSpeechAnalyzer: return "EN, ES, FR, DE, IT, JA, KO, PT, ZH"
@@ -4979,6 +4984,8 @@ final class SettingsStore: ObservableObject {
             case .parakeetRealtime: return "~428.4 MiB"
             case .qwen3Asr: return "~2.0 GiB"
             case .cohereTranscribeSixBit: return "~1.54 GiB"
+            case .cohereTranscribe2: return "~2.19 GiB"
+            case .cohereTranscribe2Nano: return "~384 MiB"
             case .nemotronOffline: return "~530.8 MiB"
             case .nemotronStreaming: return "~668.2 MiB"
             case .nemotronStreaming320: return "~668.2 MiB"
@@ -5000,6 +5007,13 @@ final class SettingsStore: ObservableObject {
             case .parakeetRealtime: return 449_190_189
             case .qwen3Asr: return 2000 * 1024 * 1024
             case .cohereTranscribeSixBit: return 1_650_748_785
+            case .cohereTranscribe2:
+                #if arch(arm64)
+                return CohereV2ModelFile.byteCount
+                #else
+                return 0
+                #endif
+            case .cohereTranscribe2Nano: return 402_995_200
             case .nemotronOffline: return 556_552_620
             case .nemotronStreaming, .nemotronStreaming320: return 700_685_415
             case .whisperTiny: return 45_981_088
@@ -5014,7 +5028,7 @@ final class SettingsStore: ObservableObject {
 
         var requiresAppleSilicon: Bool {
             switch self {
-            case .parakeetTDT, .parakeetTDTv2, .parakeetRealtime, .qwen3Asr, .cohereTranscribeSixBit, .nemotronOffline, .nemotronStreaming, .nemotronStreaming320: return true
+            case .parakeetTDT, .parakeetTDTv2, .parakeetRealtime, .qwen3Asr, .cohereTranscribeSixBit, .cohereTranscribe2, .cohereTranscribe2Nano, .nemotronOffline, .nemotronStreaming, .nemotronStreaming320: return true
             default: return false
             }
         }
@@ -5022,6 +5036,7 @@ final class SettingsStore: ObservableObject {
         var isWhisperModel: Bool {
             switch self {
             case .parakeetTDT, .parakeetTDTv2, .parakeetRealtime, .qwen3Asr, .cohereTranscribeSixBit, .nemotronOffline, .nemotronStreaming, .nemotronStreaming320, .appleSpeech, .appleSpeechAnalyzer: return false
+            case .cohereTranscribe2, .cohereTranscribe2Nano: return false
             default: return true
             }
         }
@@ -5086,7 +5101,7 @@ final class SettingsStore: ObservableObject {
         /// Requires macOS 15 or later.
         var requiresMacOS15: Bool {
             switch self {
-            case .qwen3Asr, .cohereTranscribeSixBit: return true
+            case .qwen3Asr, .cohereTranscribeSixBit, .cohereTranscribe2, .cohereTranscribe2Nano: return true
             default: return false
             }
         }
@@ -5104,6 +5119,10 @@ final class SettingsStore: ObservableObject {
                     return false
                 }
                 if model == .nemotronStreaming320 {
+                    return false
+                }
+                // Keep saved first-generation Cohere selections usable without offering new installs.
+                if model == .cohereTranscribeSixBit {
                     return false
                 }
                 // Filter by Apple Silicon requirement
@@ -5172,6 +5191,8 @@ final class SettingsStore: ObservableObject {
             case .parakeetRealtime: return "Flash Dictation"
             case .qwen3Asr: return "Qwen3 - Multilingual"
             case .cohereTranscribeSixBit: return "Cohere - High Accuracy"
+            case .cohereTranscribe2: return "Cohere Transcribe 2"
+            case .cohereTranscribe2Nano: return "Cohere Transcribe 2 Nano"
             case .nemotronOffline: return "Nemotron 3.5 Multilingual"
             case .nemotronStreaming: return "Nemotron Speech 3.5 - Ultra Fast Low Latency"
             case .nemotronStreaming320: return "Nemotron Speech 3.5 - Ultra Fast Low Latency"
@@ -5202,6 +5223,10 @@ final class SettingsStore: ObservableObject {
                 return "Qwen3 multilingual ASR via FluidAudio. Higher quality, heavier memory footprint."
             case .cohereTranscribeSixBit:
                 return "High-accuracy multilingual transcription. Select the language manually before dictation for best results."
+            case .cohereTranscribe2:
+                return "Cohere’s higher-accuracy local model. Automatically detects the language."
+            case .cohereTranscribe2Nano:
+                return "Cohere’s smaller local model. Automatically detects the language."
             case .nemotronOffline:
                 return "Slower but more accurate NVIDIA Nemotron 3.5 transcription. Supports 40 language-locales with auto or manual language selection."
             case .nemotronStreaming:
@@ -5234,8 +5259,10 @@ final class SettingsStore: ObservableObject {
                 return 4.0
             case .qwen3Asr:
                 return 8.0
-            case .cohereTranscribeSixBit:
+            case .cohereTranscribeSixBit, .cohereTranscribe2:
                 return 8.0
+            case .cohereTranscribe2Nano:
+                return 4.0
             case .nemotronOffline, .nemotronStreaming, .nemotronStreaming320:
                 return 8.0
             case .appleSpeech, .appleSpeechAnalyzer:
@@ -5279,6 +5306,8 @@ final class SettingsStore: ObservableObject {
             case .parakeetRealtime: return 5
             case .qwen3Asr: return 3
             case .cohereTranscribeSixBit: return 3
+            case .cohereTranscribe2: return 4
+            case .cohereTranscribe2Nano: return 5
             case .nemotronOffline: return 3
             case .nemotronStreaming, .nemotronStreaming320: return 4
             case .appleSpeech: return 4
@@ -5299,7 +5328,7 @@ final class SettingsStore: ObservableObject {
             case .parakeetTDTv2: return 5
             case .parakeetRealtime: return 4
             case .qwen3Asr: return 4
-            case .cohereTranscribeSixBit: return 5
+            case .cohereTranscribeSixBit, .cohereTranscribe2, .cohereTranscribe2Nano: return 5
             case .nemotronOffline: return 5
             case .nemotronStreaming, .nemotronStreaming320: return 4
             case .appleSpeech: return 4
@@ -5321,6 +5350,8 @@ final class SettingsStore: ObservableObject {
             case .parakeetRealtime: return 1.0
             case .qwen3Asr: return 0.45
             case .cohereTranscribeSixBit: return 0.85
+            case .cohereTranscribe2: return 0.88
+            case .cohereTranscribe2Nano: return 0.96
             case .nemotronOffline: return 0.85
             case .nemotronStreaming, .nemotronStreaming320: return 1.0
             case .appleSpeech: return 0.60
@@ -5342,6 +5373,8 @@ final class SettingsStore: ObservableObject {
             case .parakeetRealtime: return 0.75
             case .qwen3Asr: return 0.90
             case .cohereTranscribeSixBit: return 0.98
+            case .cohereTranscribe2: return 1.0
+            case .cohereTranscribe2Nano: return 0.95
             case .nemotronOffline: return 0.90
             case .nemotronStreaming, .nemotronStreaming320: return 0.85
             case .appleSpeech: return 0.60
@@ -5366,7 +5399,7 @@ final class SettingsStore: ObservableObject {
             case .parakeetTDT, .parakeetTDTv2: return self == pick ? Self.mouthKeysPickBadge : nil
             case .parakeetRealtime: return "Beta"
             case .qwen3Asr: return "Beta"
-            case .cohereTranscribeSixBit: return "New"
+            case .cohereTranscribeSixBit, .cohereTranscribe2, .cohereTranscribe2Nano: return "New"
             case .nemotronOffline, .nemotronStreaming, .nemotronStreaming320: return "New + Beta"
             case .appleSpeechAnalyzer: return "New"
             default: return nil
@@ -5376,7 +5409,7 @@ final class SettingsStore: ObservableObject {
         /// Optimization level for Apple Silicon (for display)
         var appleSiliconOptimized: Bool {
             switch self {
-            case .parakeetTDT, .parakeetTDTv2, .parakeetRealtime, .qwen3Asr, .cohereTranscribeSixBit, .nemotronOffline, .nemotronStreaming, .nemotronStreaming320, .appleSpeechAnalyzer:
+            case .parakeetTDT, .parakeetTDTv2, .parakeetRealtime, .qwen3Asr, .cohereTranscribeSixBit, .cohereTranscribe2, .cohereTranscribe2Nano, .nemotronOffline, .nemotronStreaming, .nemotronStreaming320, .appleSpeechAnalyzer:
                 return true
             default:
                 return false
@@ -5390,7 +5423,7 @@ final class SettingsStore: ObservableObject {
             case .qwen3Asr, .whisperMedium, .whisperLargeTurbo, .whisperLarge:
                 return false // Too slow for real-time chunk processing
             default:
-                return true // All other models support streaming
+                return true
             }
         }
 
@@ -5415,8 +5448,10 @@ final class SettingsStore: ObservableObject {
                 return 0.2
             case .nemotronStreaming, .nemotronStreaming320:
                 return 0.32
-            case .cohereTranscribeSixBit:
+            case .cohereTranscribeSixBit, .cohereTranscribe2:
                 return 1.0
+            case .cohereTranscribe2Nano:
+                return 0.8
             default:
                 return 0.6
             }
@@ -5432,6 +5467,8 @@ final class SettingsStore: ObservableObject {
                 return 0.64
             case .cohereTranscribeSixBit:
                 return 1.5
+            case .cohereTranscribe2Nano:
+                return 0.8
             default:
                 return 1.0
             }
@@ -5455,7 +5492,7 @@ final class SettingsStore: ObservableObject {
                 return .apple
             case .qwen3Asr:
                 return .qwen
-            case .cohereTranscribeSixBit:
+            case .cohereTranscribeSixBit, .cohereTranscribe2, .cohereTranscribe2Nano:
                 return .cohere
             case .whisperTiny, .whisperBase, .whisperSmall, .whisperMedium, .whisperLargeTurbo, .whisperLarge:
                 return .openai
@@ -5507,6 +5544,12 @@ final class SettingsStore: ObservableObject {
                     return false
                 }
                 return spec.validatesInstalledArtifacts(at: directory)
+            case .cohereTranscribe2, .cohereTranscribe2Nano:
+                #if arch(arm64)
+                return CohereV2Provider.modelsExistOnDisk(self)
+                #else
+                return false
+                #endif
             case .nemotronOffline, .nemotronStreaming, .nemotronStreaming320:
                 let hint: String
                 switch self {
@@ -5582,7 +5625,7 @@ final class SettingsStore: ObservableObject {
                 return "NVIDIA"
             case .qwen3Asr:
                 return "Qwen"
-            case .cohereTranscribeSixBit:
+            case .cohereTranscribeSixBit, .cohereTranscribe2, .cohereTranscribe2Nano:
                 return "Cohere"
             case .appleSpeech, .appleSpeechAnalyzer:
                 return "Apple"
@@ -5606,7 +5649,7 @@ final class SettingsStore: ObservableObject {
                 return "#76B900"
             case .qwen3Asr:
                 return "#E67E22"
-            case .cohereTranscribeSixBit:
+            case .cohereTranscribeSixBit, .cohereTranscribe2, .cohereTranscribe2Nano:
                 return "#FA6B3C"
             case .appleSpeech, .appleSpeechAnalyzer:
                 return "#A2AAAD" // Apple Gray
@@ -5962,7 +6005,7 @@ extension SettingsStore.SpeechModel {
             return "BG, HR, CS, DA, NL, EN, ET, FI, FR, DE, EL, HU, IT, LV, LT, MT, PL, PT, RO, SK, SL, ES, SV, RU, UK"
         case .parakeetRealtime:
             return "EN"
-        case .cohereTranscribeSixBit:
+        case .cohereTranscribeSixBit, .cohereTranscribe2, .cohereTranscribe2Nano:
             return "AR, DE, EL, EN, ES, FR, IT, JA, KO, NL, PL, PT, VI, ZH"
         case .nemotronOffline, .nemotronStreaming, .nemotronStreaming320:
             return "40 language-locales"
@@ -5979,7 +6022,7 @@ extension SettingsStore.SpeechModel {
             return """
             Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Slovak, Slovenian, Spanish, Swedish, Russian, and Ukrainian
             """
-        case .cohereTranscribeSixBit:
+        case .cohereTranscribeSixBit, .cohereTranscribe2, .cohereTranscribe2Nano:
             return "Arabic, German, Greek, English, Spanish, French, Italian, Japanese, Korean, Dutch, Polish, Portuguese, Vietnamese, and Mandarin Chinese"
         case .nemotronOffline, .nemotronStreaming, .nemotronStreaming320:
             return "Spanish, Italian, Portuguese, Hindi, Korean, English, German, French, Russian, Turkish, Vietnamese, Dutch, Japanese, Arabic, " +
