@@ -113,7 +113,7 @@ verify_audio_input_entitlement() {
     return 1
 }
 
-# The vendored CTranscribe.xcframework (altic-dev/transcribe-cpp-swift) ships a
+# The CTranscribe.xcframework can be copied by Xcode with a
 # malformed versioned-framework layout: Versions/Current is a real directory and
 # the top-level entries are copies, not symlinks. codesign then seals three
 # divergent copies of the binary and every signature check fails with

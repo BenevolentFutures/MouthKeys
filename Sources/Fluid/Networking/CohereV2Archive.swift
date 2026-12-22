@@ -21,11 +21,6 @@ nonisolated struct CohereV2Archive: Sendable {
         }
     }
 
-    static let standard = CohereV2Archive(
-        size: "2b",
-        byteCount: 1_530_961_920,
-        checksum: "f65ac98925914f3d1a0a9ac67a7862a702a286fae9ba9176a8cf5789d6ee9dda"
-    )
     static let nano = CohereV2Archive(
         size: "nano",
         byteCount: 402_995_200,
@@ -80,7 +75,7 @@ nonisolated struct CohereV2Archive: Sendable {
         else { throw Failure.invalidResponse }
 
         progress.report(.optimizing)
-        try self.verify(archive)
+        try Self.verify(archive, checksum: self.checksum)
         try Task.checkCancellation()
 
         // Only pass the exact verified archive to the system tar. Extract in private
@@ -134,7 +129,7 @@ nonisolated struct CohereV2Archive: Sendable {
         }
     }
 
-    private func verify(_ archive: URL) throws {
+    static func verify(_ archive: URL, checksum: String) throws {
         let file = try FileHandle(forReadingFrom: archive)
         defer { try? file.close() }
         var hash = SHA256()
@@ -143,7 +138,7 @@ nonisolated struct CohereV2Archive: Sendable {
             hash.update(data: bytes)
         }
         let digest = hash.finalize().map { String(format: "%02x", $0) }.joined()
-        guard digest == self.checksum else { throw Failure.checksumMismatch }
+        guard digest == checksum else { throw Failure.checksumMismatch }
     }
 }
 #endif

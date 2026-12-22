@@ -16,7 +16,7 @@ let package = Package(
         .package(url: "https://github.com/altic-dev/FluidAudio.git", revision: "36b301ce3cb0052079e0d7c4f809713d4e7eb956"),
         .package(url: "https://github.com/mxcl/PromiseKit", from: "6.0.0"),
         .package(url: "https://github.com/altic-dev/DynamicNotchKit.git", revision: "708f31da5319436c64059ee7ae566953407063d7"),
-        .package(url: "https://github.com/altic-dev/transcribe-cpp-swift.git", exact: "0.1.2"),
+        .package(path: "Packages/MouthKeysTranscribeRuntime"),
     ],
     targets: [
         .target(
@@ -34,7 +34,7 @@ let package = Package(
                 "FluidAudio",
                 "PromiseKit",
                 "DynamicNotchKit",
-                .product(name: "TranscribeCpp", package: "transcribe-cpp-swift"),
+                .product(name: "MouthKeysTranscribeRuntime", package: "MouthKeysTranscribeRuntime"),
             ],
             linkerSettings: [
                 .linkedLibrary("sqlite3"),

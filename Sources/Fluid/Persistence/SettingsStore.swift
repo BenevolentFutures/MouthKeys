@@ -4984,7 +4984,7 @@ final class SettingsStore: ObservableObject {
             case .parakeetRealtime: return "~428.4 MiB"
             case .qwen3Asr: return "~2.0 GiB"
             case .cohereTranscribeSixBit: return "~1.54 GiB"
-            case .cohereTranscribe2: return "~1.43 GiB"
+            case .cohereTranscribe2: return "~2.19 GiB"
             case .cohereTranscribe2Nano: return "~384 MiB"
             case .nemotronOffline: return "~530.8 MiB"
             case .nemotronStreaming: return "~668.2 MiB"
@@ -5007,7 +5007,12 @@ final class SettingsStore: ObservableObject {
             case .parakeetRealtime: return 449_190_189
             case .qwen3Asr: return 2000 * 1024 * 1024
             case .cohereTranscribeSixBit: return 1_650_748_785
-            case .cohereTranscribe2: return 1_530_961_920
+            case .cohereTranscribe2:
+                #if arch(arm64)
+                return CohereV2ModelFile.byteCount
+                #else
+                return 0
+                #endif
             case .cohereTranscribe2Nano: return 402_995_200
             case .nemotronOffline: return 556_552_620
             case .nemotronStreaming, .nemotronStreaming320: return 700_685_415
@@ -5219,9 +5224,6 @@ final class SettingsStore: ObservableObject {
             case .cohereTranscribeSixBit:
                 return "High-accuracy multilingual transcription. Select the language manually before dictation for best results."
             case .cohereTranscribe2:
-                if !self.supportsStreaming {
-                    return "Higher-accuracy multilingual dictation. On M1 Macs, transcription uses the CPU after you stop."
-                }
                 return "Cohere’s higher-accuracy local model. Automatically detects the language."
             case .cohereTranscribe2Nano:
                 return "Cohere’s smaller local model. Automatically detects the language."
@@ -5420,12 +5422,6 @@ final class SettingsStore: ObservableObject {
             switch self {
             case .qwen3Asr, .whisperMedium, .whisperLargeTurbo, .whisperLarge:
                 return false // Too slow for real-time chunk processing
-            case .cohereTranscribe2:
-                #if arch(arm64)
-                return !CohereV2Provider.standardUsesCPU
-                #else
-                return false
-                #endif
             default:
                 return true
             }
@@ -5550,8 +5546,7 @@ final class SettingsStore: ObservableObject {
                 return spec.validatesInstalledArtifacts(at: directory)
             case .cohereTranscribe2, .cohereTranscribe2Nano:
                 #if arch(arm64)
-                let archive: CohereV2Archive = self == .cohereTranscribe2Nano ? .nano : .standard
-                return archive.isInstalled(in: CohereV2Archive.cacheRoot)
+                return CohereV2Provider.modelsExistOnDisk(self)
                 #else
                 return false
                 #endif

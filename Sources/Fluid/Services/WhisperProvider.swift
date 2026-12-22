@@ -1,25 +1,16 @@
 import Foundation
-import TranscribeCpp
+import MouthKeysTranscribeRuntime
 
 /// TranscriptionProvider implementation using transcribe.cpp for Whisper GGUF models.
 final class WhisperProvider: TranscriptionProvider {
     let name = "Whisper (Universal)"
 
     var isAvailable: Bool {
-        guard case .success = Self.backendInitialization else { return false }
-        if CPUArchitecture.isAppleSilicon {
-            return Transcribe.backendAvailable(.metal)
-        }
-        return Transcribe.backendAvailable(.cpu)
-    }
-
-    private static let backendInitialization: Result<Void, Error> = Result {
-        try Transcribe.initBackends()
+        NativeTranscriptionSession.isAvailable(self.backend)
     }
 
     private let stateLock = NSLock()
-    private var model: Model?
-    private var session: Session?
+    private var session: NativeTranscriptionSession?
     private var ready = false
     private var loadedModelName: String?
 
@@ -82,7 +73,7 @@ final class WhisperProvider: TranscriptionProvider {
         return URL(string: "https://huggingface.co/handy-computer/\(repoName)-gguf/resolve/main/\(modelName)")
     }
 
-    private var backend: Backend {
+    private var backend: NativeTranscriptionSession.Backend {
         CPUArchitecture.isAppleSilicon ? .metal : .cpu
     }
 
@@ -90,7 +81,6 @@ final class WhisperProvider: TranscriptionProvider {
         self.stateLock.lock()
         defer { self.stateLock.unlock() }
         self.session = nil
-        self.model = nil
         self.ready = false
         self.loadedModelName = nil
     }
@@ -101,16 +91,15 @@ final class WhisperProvider: TranscriptionProvider {
         return self.loadedModelName
     }
 
-    private func installModel(_ model: Model, session: Session, modelName: String) {
+    private func installModel(session: NativeTranscriptionSession, modelName: String) {
         self.stateLock.lock()
         defer { self.stateLock.unlock() }
-        self.model = model
         self.session = session
         self.loadedModelName = modelName
         self.ready = true
     }
 
-    private func activeSession() -> Session? {
+    private func activeSession() -> NativeTranscriptionSession? {
         self.stateLock.lock()
         defer { self.stateLock.unlock() }
         return self.session
@@ -164,7 +153,6 @@ final class WhisperProvider: TranscriptionProvider {
 
         guard !self.isReady else { return }
 
-        try Self.backendInitialization.get()
         try self.validateBackendAvailability(for: targetModel)
 
         try FileManager.default.createDirectory(at: self.modelDirectory, withIntermediateDirectories: true)
@@ -223,11 +211,8 @@ final class WhisperProvider: TranscriptionProvider {
         DebugLogger.shared.info("WhisperProvider: Loading \(currentModelName) with \(self.backend)", source: "WhisperProvider")
         progressHandler?(.loading)
 
-        let loadedModel = try Model(
-            path: self.modelURL.path,
-            options: ModelOptions(backend: self.backend)
-        )
-        let runtimeBackend = loadedModel.backend.lowercased()
+        let loadedSession = try await NativeTranscriptionSession.load(path: self.modelURL.path, backend: self.backend)
+        let runtimeBackend = loadedSession.backendName.lowercased()
         if CPUArchitecture.isAppleSilicon,
            !runtimeBackend.contains("metal"),
            !runtimeBackend.contains("mtl")
@@ -235,21 +220,19 @@ final class WhisperProvider: TranscriptionProvider {
             throw NSError(
                 domain: "WhisperProvider",
                 code: -7,
-                userInfo: [NSLocalizedDescriptionKey: "\(targetModel.displayName) loaded on \(loadedModel.backend), but Metal is required on Apple Silicon."]
+                userInfo: [NSLocalizedDescriptionKey: "\(targetModel.displayName) loaded on \(loadedSession.backendName), but Metal is required on Apple Silicon."]
             )
         }
-        let loadedSession = try loadedModel.session()
-
         try Task.checkCancellation()
-        self.installModel(loadedModel, session: loadedSession, modelName: currentModelName)
+        self.installModel(session: loadedSession, modelName: currentModelName)
         DebugLogger.shared.info(
-            "WhisperProvider: Model ready (\(currentModelName), backend=\(loadedModel.backend), arch=\(loadedModel.arch))",
+            "WhisperProvider: Model ready (\(currentModelName), backend=\(loadedSession.backendName), arch=\(loadedSession.architecture))",
             source: "WhisperProvider"
         )
     }
 
     private func validateBackendAvailability(for model: SettingsStore.SpeechModel) throws {
-        if CPUArchitecture.isAppleSilicon, !Transcribe.backendAvailable(.metal) {
+        if CPUArchitecture.isAppleSilicon, !NativeTranscriptionSession.isAvailable(.metal) {
             throw NSError(
                 domain: "WhisperProvider",
                 code: -5,
@@ -257,7 +240,7 @@ final class WhisperProvider: TranscriptionProvider {
             )
         }
 
-        if !CPUArchitecture.isAppleSilicon, !Transcribe.backendAvailable(.cpu) {
+        if !CPUArchitecture.isAppleSilicon, !NativeTranscriptionSession.isAvailable(.cpu) {
             throw NSError(
                 domain: "WhisperProvider",
                 code: -6,
@@ -309,11 +292,8 @@ final class WhisperProvider: TranscriptionProvider {
             )
         }
 
-        let transcript = try await session.run(
-            samples,
-            options: RunOptions(timestamps: .segment)
-        )
-        let fullText = transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let transcript = try await session.transcribe(samples, segmentTimestamps: true)
+        let fullText = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         return ASRTranscriptionResult(text: fullText, confidence: 1.0)
     }
 

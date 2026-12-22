@@ -8588,12 +8588,24 @@ final class CohereV2SmokeTests: XCTestCase {
         try await self.verifyModel(.cohereTranscribe2)
     }
 
+    func testWhisperStillDictatesWithTheSharedMetalRuntime() async throws {
+        let fixtureRoot = try self.fixtureRoot()
+        let models = fixtureRoot.appendingPathComponent("Models")
+        let provider = WhisperProvider(modelDirectory: models, modelOverride: .whisperTiny)
+        try XCTSkipUnless(provider.modelsExistOnDisk(), "Add Whisper Tiny GGUF to the fixture Models directory.")
+        try await provider.prepare()
+        let samples = try AudioFixtureLoader.load16kMonoFloatSamples(named: "dictation_fixture", ext: "wav")
+        let transcript = try await provider.transcribe(samples)
+        XCTAssertTrue(transcript.text.localizedCaseInsensitiveContains("hello"), transcript.text)
+    }
+
+    private func fixtureRoot() throws -> URL {
+        let path = try XCTUnwrap(ProcessInfo.processInfo.environment["MOUTHKEYS_COHERE_FIXTURES"])
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
     private func verifyModel(_ model: SettingsStore.SpeechModel) async throws {
-        let fixturePath = try XCTUnwrap(
-            ProcessInfo.processInfo.environment["MOUTHKEYS_COHERE_FIXTURES"],
-            "Set MOUTHKEYS_COHERE_FIXTURES to an isolated directory containing english.aiff and german.aiff"
-        )
-        let fixtureRoot = URL(fileURLWithPath: fixturePath, isDirectory: true)
+        let fixtureRoot = try self.fixtureRoot()
         let provider = CohereV2Provider(model: model, cacheRoot: fixtureRoot.appendingPathComponent("Models"))
         let started = Date()
         try await provider.prepare()
@@ -8610,8 +8622,14 @@ final class CohereV2SmokeTests: XCTestCase {
         XCTAssertTrue(final.text.localizedCaseInsensitiveContains("hello"), "Final: \(final.text)")
 
         for (file, phrase) in [("english.aiff", "brown fox"), ("german.aiff", "sonne")] {
+            let start = Date()
             let result = try await provider.transcribeFile(at: fixtureRoot.appendingPathComponent(file))
             XCTAssertTrue(result.text.localizedCaseInsensitiveContains(phrase), "\(file): \(result.text)")
+            let elapsed = Date().timeIntervalSince(start)
+            print("\(model.displayName), \(file): \(elapsed) seconds")
+            if model == .cohereTranscribe2 {
+                XCTAssertLessThan(elapsed, 5, "Warm 2B dictation must finish faster than the CPU fallback.")
+            }
         }
     }
 
