@@ -93,6 +93,8 @@ final class VoiceEngineSettingsViewModel: ObservableObject {
             models = models.filter { $0.provider == .apple }
         case .cohere:
             models = models.filter { $0.provider == .cohere }
+        case .tstt:
+            models = models.filter { $0.provider == .tstt }
         case .openai:
             models = models.filter { $0.provider == .openai }
         }
@@ -141,6 +143,10 @@ final class VoiceEngineSettingsViewModel: ObservableObject {
                 self.asr.showError = true
             }
         }
+    }
+
+    func openTSTTSetup() {
+        NSWorkspace.shared.open(TSTTProvider.setupURL)
     }
 
     func downloadSpeechModel(_ model: SettingsStore.SpeechModel) {

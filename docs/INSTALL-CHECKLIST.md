@@ -166,3 +166,7 @@ After the install, check the existing app state without resetting the installed 
 - Archive, then remove, the old data: `defaults export com.FluidApp.app ~/Backups/com.FluidApp.app.plist && defaults delete com.FluidApp.app`, then `~/Library/Application Support/FluidVoice` and `~/Library/Logs/Fluid/`.
 - Every install keeps a full app copy in `~/Backups/mouthkeys-<timestamp>/` (`ls -d ~/Backups/mouthkeys-20*`). Delete all but the last one or two now and then. Never delete `~/Backups/mouthkeys-displaced-*`: that is data the identity migration set aside, and the only copy of it.
 - The migration runs once. To redo it (say, after a rollback during which you kept dictating in the old app): quit MouthKeys, `defaults delete com.stage11.mouthkeys`, move `~/Library/Application Support/MouthKeys` aside, and open the app. That replaces the new app's data with the old app's.
+
+### TSTT Tiny
+
+With the [TSTT local app](https://tstt.spelabs.ai/?mode=local) and its Tiny model installed, activate **TSTT Tiny** in **Voice Engine**. Dictate a sentence, pause, then dictate a second sentence. Check that the overlay updates while you speak and that both sentences paste once on stop. Cancel a fresh dictation and check that it does not paste. Repeat the dictation immediately to check that the prior transcript stays out of the new one.

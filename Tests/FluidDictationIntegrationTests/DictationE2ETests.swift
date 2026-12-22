@@ -1233,6 +1233,28 @@ final class DictationE2ETests: XCTestCase {
         )
     }
 
+    func testTSTTColdDictationShowsPreviewAndFinalizes() async throws {
+        try XCTSkipUnless(TSTTProvider.isInstalled, "Install TSTT Tiny to run this integration test.")
+        let defaults = UserDefaults.standard
+        let modelKey = "SelectedSpeechModel"
+        let previousModel = defaults.object(forKey: modelKey)
+        defaults.set(SettingsStore.SpeechModel.tsttTiny.rawValue, forKey: modelKey)
+        defer { defaults.set(previousModel, forKey: modelKey) }
+
+        let asr = ASRService()
+        let samples = try AudioFixtureLoader.load16kMonoFloatSamples(named: "dictation_fixture", ext: "wav")
+        XCTAssertTrue(asr.beginSyntheticCaptureForBenchmark(samples: samples))
+
+        let previewDeadline = ContinuousClock.now + .seconds(4)
+        while asr.partialTranscription.isEmpty, ContinuousClock.now < previewDeadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertFalse(asr.partialTranscription.isEmpty, "TSTT should show text before stop even on a cold start.")
+        let text = await asr.stop()
+        XCTAssertTrue(Self.normalize(text).contains("hello"), "Unexpected TSTT transcript: \(text)")
+        XCTAssertFalse(asr.isRunning)
+    }
+
     func testWhisperProvider_legacyBinCacheDoesNotCountAsDownloadedOrDeletedByReadinessCheck() throws {
         let modelDirectory = Self.modelDirectoryForRun()
         try FileManager.default.createDirectory(at: modelDirectory, withIntermediateDirectories: true)
