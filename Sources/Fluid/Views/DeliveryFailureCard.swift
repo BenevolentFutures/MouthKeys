@@ -103,6 +103,8 @@ final class DeliveryFailureOverlayController {
         let content: DatasheetCardContent = switch notice {
         case .timedOut:
             DatasheetCardContent(headline: "Transcription timed out", reason: "Your audio is kept", primary: .reprocess)
+        case .failed:
+            DatasheetCardContent(headline: "Transcription failed", reason: "Your audio is kept", primary: .reprocess)
         case .recovered:
             DatasheetCardContent(headline: "Speech recognition is back", reason: "A kept dictation is waiting", primary: .reprocess)
         case let .recordingRefused(hasKeptAudio):

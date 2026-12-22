@@ -136,7 +136,7 @@ extension VoiceEngineSettingsView {
                         .foregroundStyle(self.palette.text2)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    if model == .cohereTranscribeSixBit, let supportedLanguageCodes = model.supportedLanguageCodes {
+                    if model == .cohereTranscribeSixBit || model == .tsttCohereNano, let supportedLanguageCodes = model.supportedLanguageCodes {
                         Text(supportedLanguageCodes)
                             .font(.system(size: 12, design: .monospaced))
                             .lineSpacing(2)
@@ -165,10 +165,12 @@ extension VoiceEngineSettingsView {
                     self.specCell("Download Size", value: model.downloadSize)
                     self.specDivider
                     self.specCell("Languages", value: model.languageSupport)
-                    self.specDivider
-                    self.meterCell("Speed", value: speed)
-                    self.specDivider
-                    self.meterCell("Accuracy", value: accuracy)
+                    if model.hasPerformanceRatings {
+                        self.specDivider
+                        self.meterCell("Speed", value: speed)
+                        self.specDivider
+                        self.meterCell("Accuracy", value: accuracy)
+                    }
                     self.specDivider
                     self.specCell("Runs On", value: model.requiresAppleSilicon ? "Apple Silicon" : "macOS")
                 }
@@ -181,11 +183,13 @@ extension VoiceEngineSettingsView {
                         self.specDivider
                         self.specCell("Runs On", value: model.requiresAppleSilicon ? "Apple Silicon" : "macOS")
                     }
-                    Rectangle().fill(self.palette.ruleSoft).frame(height: 1)
-                    HStack(spacing: 0) {
-                        self.meterCell("Speed", value: speed)
-                        self.specDivider
-                        self.meterCell("Accuracy", value: accuracy)
+                    if model.hasPerformanceRatings {
+                        Rectangle().fill(self.palette.ruleSoft).frame(height: 1)
+                        HStack(spacing: 0) {
+                            self.meterCell("Speed", value: speed)
+                            self.specDivider
+                            self.meterCell("Accuracy", value: accuracy)
+                        }
                     }
                 }
             }
@@ -284,9 +288,9 @@ extension VoiceEngineSettingsView {
                 self.monoLabel(model.languageSupport, color: metaText)
                     .frame(width: 112, alignment: .leading)
                     .lineLimit(1)
-                self.monoLabel("\(Int(model.speedPercent * 100))", color: metaText)
+                self.monoLabel(model.hasPerformanceRatings ? "\(Int(model.speedPercent * 100))" : "—", color: metaText)
                     .frame(width: 42, alignment: .trailing)
-                self.monoLabel("\(Int(model.accuracyPercent * 100))", color: metaText)
+                self.monoLabel(model.hasPerformanceRatings ? "\(Int(model.accuracyPercent * 100))" : "—", color: metaText)
                     .frame(width: 42, alignment: .trailing)
                 self.modelAction(for: model, isActive: isActive, isConfiguredActive: isConfiguredActive, palette: actionPalette)
                     .frame(width: 280, alignment: .trailing)
@@ -306,7 +310,9 @@ extension VoiceEngineSettingsView {
                     self.modelAction(for: model, isActive: isActive, isConfiguredActive: isConfiguredActive, palette: actionPalette)
                         .frame(width: 280, alignment: .trailing)
                 }
-                Text("Size: \(model.downloadSize) · Languages: \(model.languageSupport) · Speed: \(Int(model.speedPercent * 100)) · Accuracy: \(Int(model.accuracyPercent * 100))")
+                Text("Size: \(model.downloadSize) · Languages: \(model.languageSupport)" + (model.hasPerformanceRatings
+                    ? " · Speed: \(Int(model.speedPercent * 100)) · Accuracy: \(Int(model.accuracyPercent * 100))"
+                    : ""))
                     .font(.system(size: 10, weight: .medium, design: .monospaced))
                     .foregroundStyle(metaText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -359,7 +365,7 @@ extension VoiceEngineSettingsView {
                     .disabled(self.viewModel.areSpeechModelActionsBlocked)
                 }
 
-                if !model.usesAppleLogo, self.viewModel.previewSpeechModel == model {
+                if !model.usesAppleLogo, model.provider != .tstt, self.viewModel.previewSpeechModel == model {
                     Button {
                         self.viewModel.deleteSpeechModel(model)
                     } label: {
@@ -371,6 +377,10 @@ extension VoiceEngineSettingsView {
                     .help("Delete this downloaded model")
                     .disabled(self.viewModel.areSpeechModelActionsBlocked)
                 }
+            }
+        } else if model.provider == .tstt {
+            self.actionButton("Set Up TSTT", palette: palette) {
+                self.viewModel.openTSTTSetup()
             }
         } else {
             HStack(spacing: 8) {
@@ -426,6 +436,12 @@ extension VoiceEngineSettingsView {
                         self.viewModel.activateSpeechModel(model)
                     }
                     .disabled(self.viewModel.areSpeechModelActionsBlocked)
+                }
+            }
+        } else if model.provider == .tstt {
+            DatasheetBracketed(rest: true) {
+                self.actionButton("Set Up TSTT") {
+                    self.viewModel.openTSTTSetup()
                 }
             }
         } else {

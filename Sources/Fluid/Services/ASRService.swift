@@ -338,6 +338,8 @@ final class ASRService: ObservableObject {
     /// Cached providers to avoid re-instantiation
     private var fluidAudioProvider: FluidAudioProvider?
     private var parakeetRealtimeProvider: ParakeetRealtimeProvider?
+    private var tsttProvider: TSTTProvider?
+    private var tsttLiveSession: TSTTLiveSession?
     private var externalCoreMLProvider: ExternalCoreMLTranscriptionProvider?
     private var nemotronProviders: [NemotronProvider.Mode: NemotronProvider] = [:]
     private var whisperProvider: WhisperProvider?
@@ -417,6 +419,9 @@ final class ASRService: ObservableObject {
 
         self.fluidAudioProvider = nil
         self.parakeetRealtimeProvider = nil
+        self.tsttLiveSession?.close()
+        self.tsttLiveSession = nil
+        self.tsttProvider = nil
         self.externalCoreMLProvider = nil
         self.nemotronProviders.removeAll()
         self.whisperProvider = nil
@@ -441,6 +446,11 @@ final class ASRService: ObservableObject {
                 // Fallback to legacy Apple Speech on older macOS
                 return self.getAppleSpeechProvider()
             }
+        case .tsttTiny, .tsttParakeetAccurate, .tsttCohereNano:
+            if let provider = self.tsttProvider, provider.model == model { return provider }
+            let provider = TSTTProvider(model: model)
+            self.tsttProvider = provider
+            return provider
         case .appleSpeech:
             return self.getAppleSpeechProvider()
         case .parakeetTDT, .parakeetTDTv2:
@@ -583,6 +593,8 @@ final class ASRService: ObservableObject {
             } else {
                 return AppleSpeechProvider()
             }
+        case .tsttTiny, .tsttParakeetAccurate, .tsttCohereNano:
+            return TSTTProvider(model: model)
         case .appleSpeech:
             return AppleSpeechProvider()
         case .parakeetTDT, .parakeetTDTv2:
@@ -728,6 +740,9 @@ final class ASRService: ObservableObject {
         // Reset cached providers to force re-initialization with new settings
         self.fluidAudioProvider = nil
         self.parakeetRealtimeProvider = nil
+        self.tsttLiveSession?.close()
+        self.tsttLiveSession = nil
+        self.tsttProvider = nil
         self.externalCoreMLProvider = nil
         self.whisperProvider = nil
         self.appleSpeechProvider = nil
@@ -3368,6 +3383,9 @@ final class ASRService: ObservableObject {
         }
         // No new preview may start from here on; only a chunk already mid-inference matters.
         let streamingChunkInFlight = self.cancelStreamingForStop()
+        let tsttSession = self.tsttLiveSession
+        self.tsttLiveSession = nil
+        defer { tsttSession?.close() }
 
         await self.cancelAudioRouteRecoveryAndWait()
 
@@ -3582,7 +3600,19 @@ final class ASRService: ObservableObject {
             } else {
                 trace?.mark(.asrBegin)
                 result = try await self.transcriptionExecutor.run { [provider] in
-                    let result = try await provider.transcribeFinal(pcm)
+                    let result: ASRTranscriptionResult
+                    if let tsttSession, provider is TSTTProvider {
+                        do {
+                            result = try await tsttSession.finish(pcm)
+                        } catch {
+                            try Task.checkCancellation()
+                            tsttSession.close()
+                            // Retry from the buffered audio if the live connection dropped.
+                            result = try await provider.transcribeFinal(pcm)
+                        }
+                    } else {
+                        result = try await provider.transcribeFinal(pcm)
+                    }
                     // Cancel as soon as inference ends, not after the result's hop back here:
                     // the status would otherwise fire while the result waits for the main
                     // actor (ported from altic-dev/FluidVoice@22270dcc).
@@ -3646,6 +3676,13 @@ final class ASRService: ObservableObject {
 
             return outputText
         } catch {
+            if SettingsStore.shared.selectedSpeechModel.provider == .tstt, !useDictionaryTrainingPath, !(error is CancellationError) {
+                let kept = DictationAudioSnapshot(samples: capturedPCM, sampleRate: 16_000, channels: 1)
+                let stoppedAt = Date()
+                self.keptUntranscribedDictation = KeptDictation(stoppedAt: stoppedAt, audio: kept)
+                DictationAudioHistoryStore.shared.saveKeptDictation(kept, stoppedAt: stoppedAt)
+                Self.transcriptionTimeoutHandler(.failed)
+            }
             DebugLogger.shared.error("ASR transcription failed: \(error)", source: "ASRService")
             DebugLogger.shared.error("Error details: \(error.localizedDescription)", source: "ASRService")
             let nsError = error as NSError
@@ -3793,6 +3830,8 @@ final class ASRService: ObservableObject {
         // A chunk still mid-inference copied its audio before it began and publishes nothing
         // once its session has stopped, so the buffer can be cleared without waiting for it.
         _ = self.cancelStreamingForStop()
+        self.tsttLiveSession?.close()
+        self.tsttLiveSession = nil
         self.audioBuffer.clear()
         self.partialTranscription.removeAll()
         self.previousFullTranscription.removeAll()
@@ -5766,8 +5805,10 @@ final class ASRService: ObservableObject {
 
     private func startStreamingTranscription() {
         self.streamingTask?.cancel()
-        guard self.isAsrReady else { return }
-        self.streamingSessionID = self.benchmarkSessionID
+        let tstt = self.transcriptionProvider as? TSTTProvider
+        guard self.isAsrReady || tstt != nil else { return }
+        let sessionID = self.benchmarkSessionID
+        self.streamingSessionID = sessionID
 
         DebugLogger.shared.debug(
             "Starting streaming transcription task (interval: \(self.streamingChunkDurationSeconds)s, minSamples: \(self.minimumStreamingPreviewSamples))",
@@ -5775,7 +5816,22 @@ final class ASRService: ObservableObject {
         )
 
         self.streamingTask = Task { [weak self] in
-            await self?.runStreamingLoop()
+            guard let self else { return }
+            if let tstt {
+                do {
+                    if !tstt.isReady {
+                        try await self.ensureAsrReady()
+                    }
+                    guard !Task.isCancelled, self.isStreamingSessionCurrent(sessionID) else { return }
+                    self.tsttLiveSession = try tstt.openSession()
+                } catch {
+                    if self.isStreamingSessionCurrent(sessionID), !Task.isCancelled {
+                        DebugLogger.shared.warning("TSTT live preview unavailable: \(error.localizedDescription)", source: "ASRService")
+                    }
+                    return
+                }
+            }
+            await self.runStreamingLoop()
         }
     }
 
@@ -5861,11 +5917,20 @@ final class ASRService: ObservableObject {
             return
         }
 
-        // Thread-safe copy of the data
-        let chunk = self.audioBuffer.getPrefix(currentSampleCount)
+        let tsttSession = self.tsttLiveSession
+        if SettingsStore.shared.selectedSpeechModel.provider == .tstt, tsttSession?.isOpen != true { return }
+        // TSTT keeps the current utterance on the helper. Send each microphone sample once.
+        let chunk: [Float]
+        if let tsttSession {
+            let firstSample = tsttSession.sentSampleCount
+            guard firstSample < currentSampleCount || tsttSession.hasNewPreview else { return }
+            chunk = self.audioBuffer.getRange(startingAt: firstSample, count: currentSampleCount - firstSample)
+        } else {
+            chunk = self.audioBuffer.getPrefix(currentSampleCount)
+        }
 
-        // Validate chunk is not empty (defensive check)
-        guard !chunk.isEmpty else {
+        // A TSTT preview can arrive independently of new microphone samples.
+        guard !chunk.isEmpty || tsttSession?.hasNewPreview == true else {
             DebugLogger.shared.warning("Audio buffer returned empty chunk despite count > 0. Skipping transcription.", source: "ASRService")
             self.timingLog("chunk_skip index=\(chunkIndex) reason=empty ageMs=\(chunkAgeMs)")
             return
@@ -5877,14 +5942,18 @@ final class ASRService: ObservableObject {
 
         let startTime = Date()
         let startedAt = startTime.timeIntervalSince1970
-        let newSamples = max(0, chunk.count - self.benchmarkLastChunkSampleCount)
-        self.benchmarkLastChunkSampleCount = chunk.count
+        let newSamples = max(0, currentSampleCount - self.benchmarkLastChunkSampleCount)
+        self.benchmarkLastChunkSampleCount = currentSampleCount
         self.timingLog("chunk_start index=\(chunkIndex) ageMs=\(chunkAgeMs) samples=\(chunk.count) newSamples=\(newSamples) audioMs=\(Int((Double(chunk.count) / 16_000.0 * 1000).rounded())) provider=\(self.transcriptionProvider.name)")
 
         do {
             DebugLogger.shared.debug("Streaming chunk starting transcription (samples: \(chunk.count)) using \(self.transcriptionProvider.name)", source: "ASRService")
             let result = try await transcriptionExecutor.run { [provider = self.transcriptionProvider] in
-                try await provider.transcribeStreaming(chunk)
+                if let tsttSession {
+                    if !chunk.isEmpty { try await tsttSession.append(chunk) }
+                    return ASRTranscriptionResult(text: tsttSession.takePreview())
+                }
+                return try await provider.transcribeStreaming(chunk)
             }
             // Stopped (or another recording began) while this chunk ran: its text is stale.
             guard self.isStreamingSessionCurrent(sessionID) else {
@@ -5903,7 +5972,7 @@ final class ASRService: ObservableObject {
             )
             self.recordWordBoostHitIfAny(transcribedText: newText)
             self.benchmarkCompletedStreamingChunks += 1
-            self.lastProcessedSampleCount = chunk.count
+            self.lastProcessedSampleCount = currentSampleCount
 
             // Mark first transcription as complete to clear loading state
             if !self.hasCompletedFirstTranscription {
@@ -6347,6 +6416,8 @@ nonisolated enum SpeechModelNotice: Equatable, Sendable {
 nonisolated enum TranscriptionTimeoutNotice: Equatable, Sendable {
     /// A dictation's transcription timed out; its audio is kept for Reprocess.
     case timedOut
+    /// The speech engine returned an error; its audio is kept for Reprocess.
+    case failed
     /// A recording was refused because the model has not recovered yet.
     case recordingRefused(hasKeptAudio: Bool)
     /// Reprocess could not transcribe the kept audio yet (the model is not back); it stays kept.

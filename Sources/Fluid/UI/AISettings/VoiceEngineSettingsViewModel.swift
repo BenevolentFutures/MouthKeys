@@ -93,6 +93,8 @@ final class VoiceEngineSettingsViewModel: ObservableObject {
             models = models.filter { $0.provider == .apple }
         case .cohere:
             models = models.filter { $0.provider == .cohere }
+        case .tstt:
+            models = models.filter { $0.provider == .tstt }
         case .openai:
             models = models.filter { $0.provider == .openai }
         }
@@ -141,6 +143,10 @@ final class VoiceEngineSettingsViewModel: ObservableObject {
                 self.asr.showError = true
             }
         }
+    }
+
+    func openTSTTSetup() {
+        NSWorkspace.shared.open(TSTTProvider.setupURL)
     }
 
     func downloadSpeechModel(_ model: SettingsStore.SpeechModel) {
@@ -208,6 +214,8 @@ final class VoiceEngineSettingsViewModel: ObservableObject {
     var modelDescriptionText: String {
         let model = self.settings.selectedSpeechModel
         switch model {
+        case .tsttTiny, .tsttParakeetAccurate, .tsttCohereNano:
+            return model.cardDescription
         case .appleSpeech:
             return "Apple Speech (Legacy) uses built-in macOS speech recognition. No model download required, works on Intel and Apple Silicon."
         case .appleSpeechAnalyzer:

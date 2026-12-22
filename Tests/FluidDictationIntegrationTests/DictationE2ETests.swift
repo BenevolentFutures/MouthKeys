@@ -1233,6 +1233,41 @@ final class DictationE2ETests: XCTestCase {
         )
     }
 
+    func testTSTTColdDictationShowsPreviewAndFinalizes() async throws {
+        try await self.checkTSTTColdDictation(model: .tsttTiny)
+    }
+
+    func testTSTTParakeetAccurateColdDictationShowsPreviewAndFinalizes() async throws {
+        try await self.checkTSTTColdDictation(model: .tsttParakeetAccurate)
+    }
+
+    func testTSTTCohereNanoColdDictationShowsPreviewAndFinalizes() async throws {
+        try await self.checkTSTTColdDictation(model: .tsttCohereNano)
+    }
+
+    private func checkTSTTColdDictation(model: SettingsStore.SpeechModel) async throws {
+        try XCTSkipUnless(model.isInstalled, "Install \(model.displayName) to run this integration test.")
+        let defaults = UserDefaults.standard
+        let modelKey = "SelectedSpeechModel"
+        let previousModel = defaults.object(forKey: modelKey)
+        defaults.set(model.rawValue, forKey: modelKey)
+        defer { defaults.set(previousModel, forKey: modelKey) }
+
+        let asr = ASRService()
+        let samples = try AudioFixtureLoader.load16kMonoFloatSamples(named: "dictation_fixture", ext: "wav")
+        XCTAssertTrue(asr.beginSyntheticCaptureForBenchmark(samples: samples))
+
+        let previewDeadline = ContinuousClock.now + .seconds(4)
+        while asr.partialTranscription.isEmpty, ContinuousClock.now < previewDeadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertFalse(asr.partialTranscription.isEmpty, "TSTT should show text before stop even on a cold start.")
+        let text = await asr.stop()
+        XCTAssertTrue(Self.normalize(text).contains("hello"), "Unexpected TSTT transcript: \(text)")
+        XCTAssertFalse(asr.isRunning)
+        XCTAssertTrue(asr.fileTranscriptionProvider.isReady, "The selected TSTT model should stay warm after stop.")
+    }
+
     func testWhisperProvider_legacyBinCacheDoesNotCountAsDownloadedOrDeletedByReadinessCheck() throws {
         let modelDirectory = Self.modelDirectoryForRun()
         try FileManager.default.createDirectory(at: modelDirectory, withIntermediateDirectories: true)

@@ -4915,6 +4915,12 @@ final class SettingsStore: ObservableObject {
         case nemotronStreaming = "nemotron-3.5-streaming"
         case nemotronStreaming320 = "nemotron-3.5-streaming-320"
 
+        // MARK: - External Local Engine
+
+        case tsttTiny = "tstt-tiny"
+        case tsttParakeetAccurate = "tstt-parakeet-accurate"
+        case tsttCohereNano = "tstt-cohere-nano"
+
         // MARK: - Apple Native
 
         case appleSpeech = "apple-speech"
@@ -4937,6 +4943,9 @@ final class SettingsStore: ObservableObject {
 
         var displayName: String {
             switch self {
+            case .tsttTiny: return "TSTT Tiny"
+            case .tsttParakeetAccurate: return "Parakeet Accurate (TSTT)"
+            case .tsttCohereNano: return "Cohere Transcribe 2 Nano (TSTT)"
             case .parakeetTDT: return "Parakeet TDT v3 (Multilingual)"
             case .parakeetTDTv2: return "Parakeet TDT v2 (English Only)"
             case .parakeetRealtime: return "Parakeet Flash (Beta)"
@@ -4958,6 +4967,8 @@ final class SettingsStore: ObservableObject {
 
         var languageSupport: String {
             switch self {
+            case .tsttTiny, .tsttParakeetAccurate: return "English Only"
+            case .tsttCohereNano: return "14 Languages (Auto-detect)"
             case .parakeetTDT:
                 return "25 Languages"
             case .parakeetTDTv2: return "English Only (Higher Accuracy)"
@@ -4974,6 +4985,9 @@ final class SettingsStore: ObservableObject {
 
         var downloadSize: String {
             switch self {
+            case .tsttTiny: return "~14 MB"
+            case .tsttParakeetAccurate: return "~117 MB"
+            case .tsttCohereNano: return "~446 MB"
             case .parakeetTDT: return "~460.9 MiB"
             case .parakeetTDTv2: return "~442.9 MiB"
             case .parakeetRealtime: return "~428.4 MiB"
@@ -4995,6 +5009,9 @@ final class SettingsStore: ObservableObject {
 
         var expectedDownloadBytes: Int64 {
             switch self {
+            case .tsttTiny: return 13_939_686
+            case .tsttParakeetAccurate: return 116_518_407
+            case .tsttCohereNano: return 445_565_308
             case .parakeetTDT: return 483_288_717
             case .parakeetTDTv2: return 464_421_712
             case .parakeetRealtime: return 449_190_189
@@ -5021,6 +5038,7 @@ final class SettingsStore: ObservableObject {
 
         var isWhisperModel: Bool {
             switch self {
+            case .tsttTiny, .tsttParakeetAccurate, .tsttCohereNano: return false
             case .parakeetTDT, .parakeetTDTv2, .parakeetRealtime, .qwen3Asr, .cohereTranscribeSixBit, .nemotronOffline, .nemotronStreaming, .nemotronStreaming320, .appleSpeech, .appleSpeechAnalyzer: return false
             default: return true
             }
@@ -5167,6 +5185,9 @@ final class SettingsStore: ObservableObject {
         /// Human-readable marketing name for the card UI
         var humanReadableName: String {
             switch self {
+            case .tsttTiny: return "TSTT Tiny"
+            case .tsttParakeetAccurate: return "Parakeet Accurate (TSTT)"
+            case .tsttCohereNano: return "Cohere Transcribe 2 Nano (TSTT)"
             case .parakeetTDT: return "Blazing Fast - Multilingual"
             case .parakeetTDTv2: return "Blazing Fast - English"
             case .parakeetRealtime: return "Flash Dictation"
@@ -5189,6 +5210,9 @@ final class SettingsStore: ObservableObject {
         /// One-line description for the card UI
         var cardDescription: String {
             switch self {
+            case .tsttTiny: return "Lightweight English dictation with live text. Uses the TSTT installation on this Mac."
+            case .tsttParakeetAccurate: return "Parakeet TDT 110M for English dictation with live text, running locally through TSTT."
+            case .tsttCohereNano: return "Multilingual dictation with live text and automatic language detection, running locally through TSTT."
             case .parakeetTDT:
                 return "Fast multilingual transcription. Supports Bulgarian, Croatian, Czech, Danish, " +
                     "Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, " +
@@ -5230,6 +5254,7 @@ final class SettingsStore: ObservableObject {
         /// Minimum recommended RAM in GB for this model to run safely
         var requiredMemoryGB: Double {
             switch self {
+            case .tsttTiny, .tsttParakeetAccurate, .tsttCohereNano: return 2.0
             case .parakeetTDT, .parakeetTDTv2, .parakeetRealtime:
                 return 4.0
             case .qwen3Asr:
@@ -5274,6 +5299,7 @@ final class SettingsStore: ObservableObject {
         /// Speed rating (1-5, higher is faster)
         var speedRating: Int {
             switch self {
+            case .tsttTiny, .tsttParakeetAccurate, .tsttCohereNano: return 0
             case .parakeetTDT: return 5
             case .parakeetTDTv2: return 5
             case .parakeetRealtime: return 5
@@ -5295,6 +5321,7 @@ final class SettingsStore: ObservableObject {
         /// Accuracy rating (1-5, higher is more accurate)
         var accuracyRating: Int {
             switch self {
+            case .tsttTiny, .tsttParakeetAccurate, .tsttCohereNano: return 0
             case .parakeetTDT: return 5
             case .parakeetTDTv2: return 5
             case .parakeetRealtime: return 4
@@ -5313,9 +5340,12 @@ final class SettingsStore: ObservableObject {
             }
         }
 
+        var hasPerformanceRatings: Bool { self.provider != .tstt }
+
         /// Exact speed percentage (0.0 - 1.0) for the liquid bars
         var speedPercent: Double {
             switch self {
+            case .tsttTiny, .tsttParakeetAccurate, .tsttCohereNano: return 0
             case .parakeetTDT: return 1.0
             case .parakeetTDTv2: return 1.0
             case .parakeetRealtime: return 1.0
@@ -5337,6 +5367,7 @@ final class SettingsStore: ObservableObject {
         /// Exact accuracy percentage (0.0 - 1.0) for the liquid bars
         var accuracyPercent: Double {
             switch self {
+            case .tsttTiny, .tsttParakeetAccurate, .tsttCohereNano: return 0
             case .parakeetTDT: return 0.92
             case .parakeetTDTv2: return 0.96
             case .parakeetRealtime: return 0.75
@@ -5411,6 +5442,7 @@ final class SettingsStore: ObservableObject {
         /// Models without native incremental decoding should use a slower interval.
         var streamingPreviewIntervalSeconds: Double {
             switch self {
+            case .tsttTiny, .tsttParakeetAccurate, .tsttCohereNano: return 0.1
             case .parakeetRealtime:
                 return 0.2
             case .nemotronStreaming, .nemotronStreaming320:
@@ -5426,6 +5458,7 @@ final class SettingsStore: ObservableObject {
         /// Cohere performs better with a slightly larger prefix than the default 1 second.
         var minimumStreamingPreviewSeconds: Double {
             switch self {
+            case .tsttTiny, .tsttParakeetAccurate, .tsttCohereNano: return 0.1
             case .parakeetRealtime:
                 return 0.2
             case .nemotronStreaming, .nemotronStreaming320:
@@ -5443,12 +5476,14 @@ final class SettingsStore: ObservableObject {
             case apple = "Apple"
             case openai = "OpenAI"
             case qwen = "Qwen"
+            case tstt = "TSTT"
             case cohere = "Cohere"
         }
 
         /// Which provider this model belongs to
         var provider: Provider {
             switch self {
+            case .tsttTiny, .tsttParakeetAccurate, .tsttCohereNano: return .tstt
             case .parakeetTDT, .parakeetTDTv2, .parakeetRealtime, .nemotronOffline, .nemotronStreaming, .nemotronStreaming320:
                 return .nvidia
             case .appleSpeech, .appleSpeechAnalyzer:
@@ -5470,6 +5505,7 @@ final class SettingsStore: ObservableObject {
         /// Whether this model is built-in or already downloaded on disk
         var isInstalled: Bool {
             switch self {
+            case .tsttTiny, .tsttParakeetAccurate, .tsttCohereNano: return TSTTProvider.isInstalled(model: self)
             case .appleSpeech, .appleSpeechAnalyzer:
                 return true
             case .parakeetTDT:
@@ -5578,6 +5614,7 @@ final class SettingsStore: ObservableObject {
         /// Brand/provider name for the model (NVIDIA, Apple, OpenAI)
         var brandName: String {
             switch self {
+            case .tsttTiny, .tsttParakeetAccurate, .tsttCohereNano: return "SPE Labs"
             case .parakeetTDT, .parakeetTDTv2, .parakeetRealtime, .nemotronOffline, .nemotronStreaming, .nemotronStreaming320:
                 return "NVIDIA"
             case .qwen3Asr:
@@ -5602,6 +5639,7 @@ final class SettingsStore: ObservableObject {
         /// Brand color for the provider badge
         var brandColorHex: String {
             switch self {
+            case .tsttTiny, .tsttParakeetAccurate, .tsttCohereNano: return "#76A336"
             case .parakeetTDT, .parakeetTDTv2, .parakeetRealtime, .nemotronOffline, .nemotronStreaming, .nemotronStreaming320:
                 return "#76B900"
             case .qwen3Asr:
@@ -5962,7 +6000,7 @@ extension SettingsStore.SpeechModel {
             return "BG, HR, CS, DA, NL, EN, ET, FI, FR, DE, EL, HU, IT, LV, LT, MT, PL, PT, RO, SK, SL, ES, SV, RU, UK"
         case .parakeetRealtime:
             return "EN"
-        case .cohereTranscribeSixBit:
+        case .cohereTranscribeSixBit, .tsttCohereNano:
             return "AR, DE, EL, EN, ES, FR, IT, JA, KO, NL, PL, PT, VI, ZH"
         case .nemotronOffline, .nemotronStreaming, .nemotronStreaming320:
             return "40 language-locales"
@@ -5979,7 +6017,7 @@ extension SettingsStore.SpeechModel {
             return """
             Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Slovak, Slovenian, Spanish, Swedish, Russian, and Ukrainian
             """
-        case .cohereTranscribeSixBit:
+        case .cohereTranscribeSixBit, .tsttCohereNano:
             return "Arabic, German, Greek, English, Spanish, French, Italian, Japanese, Korean, Dutch, Polish, Portuguese, Vietnamese, and Mandarin Chinese"
         case .nemotronOffline, .nemotronStreaming, .nemotronStreaming320:
             return "Spanish, Italian, Portuguese, Hindi, Korean, English, German, French, Russian, Turkish, Vietnamese, Dutch, Japanese, Arabic, " +
