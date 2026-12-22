@@ -169,6 +169,8 @@ enum VoiceEngineLanguageCatalog {
 
         if let cohereLanguage = Self.cohereLanguage(for: language.id) {
             routes.append(Self.route(language, .cohereTranscribeSixBit, .cohere(cohereLanguage)))
+            routes.append(Self.route(language, .cohereTranscribe2, .automatic))
+            routes.append(Self.route(language, .cohereTranscribe2Nano, .automatic))
         }
 
         if let nemotronLanguage = Self.nemotronLanguage(for: language.id) {
